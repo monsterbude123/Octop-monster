@@ -16,7 +16,7 @@ def _run_turn(
     agent_id: str,
     prompt: str,
     *,
-    session_key: str,
+    session_key: str | None,
     thread_id: str | None,
     model: str | None = None,
     conversation_mode: str | None = None,
@@ -127,6 +127,25 @@ def list_chats(agent_id: str | None, as_user: str | None, limit: int) -> None:
     Console(file=sys.stdout).print(table)
 
 
+def _jsonable_history(messages: Any) -> Any:
+    """Return thread history in a JSON-serializable shape.
+
+    ``json.dumps`` falls back to ``str()`` for a LangChain message, which emits
+    its Python repr — ``content='...' additional_kwargs={...}`` — so the JSON
+    output is a list of strings that no script can read a ``content`` or a
+    ``role`` from. ``messages_to_dict`` is LangChain's own wire format and
+    round-trips back through ``messages_from_dict``.
+    """
+    if not isinstance(messages, list) or not messages:
+        return messages
+    from langchain_core.messages import messages_to_dict
+
+    try:
+        return messages_to_dict(messages)
+    except Exception:
+        return messages
+
+
 @chats.command("get")
 @click.argument("thread_id")
 @click.option("--agent", "agent_id", default=None)
@@ -144,7 +163,7 @@ def get_chat(thread_id: str, agent_id: str | None, as_user: str | None, limit: i
         data = fetch_thread_history(aid, thread_id, limit=limit)
     except OctopError as exc:
         raise click.ClickException(exc.message) from exc
-    click.echo(_json.dumps(data, indent=2, default=str))
+    click.echo(_json.dumps(_jsonable_history(data), indent=2, default=str))
 
 
 @chats.command("create")
@@ -277,7 +296,11 @@ def gc_orphans(agent_id: str | None, yes: bool) -> None:
 @chats.command("send")
 @click.argument("prompt")
 @click.option("--agent", "agent_id", default=None)
-@click.option("--session-key", default="default")
+@click.option(
+    "--session-key",
+    default=None,
+    help="Session key to reuse. Defaults to a key scoped to this agent and user.",
+)
 @click.option("--thread-id", default=None, help="Pin this thread for every turn.")
 @click.option("--model", default=None)
 @click.option(
@@ -291,23 +314,29 @@ def gc_orphans(agent_id: str | None, yes: bool) -> None:
 def send_chat(
     prompt: str,
     agent_id: str | None,
-    session_key: str,
+    session_key: str | None,
     thread_id: str | None,
     model: str | None,
     conversation_mode: str | None,
     plain: bool,
 ) -> None:
     """Send one message and stream the response (CLI channel)."""
+    from octop.cli.support.errors import fail_octop
+    from octop.infra.errors import OctopError
+
     aid = require_agent(agent_id)
-    _run_turn(
-        aid,
-        prompt,
-        session_key=session_key,
-        thread_id=thread_id,
-        model=model,
-        conversation_mode=conversation_mode,
-        plain=plain,
-    )
+    try:
+        _run_turn(
+            aid,
+            prompt,
+            session_key=session_key,
+            thread_id=thread_id,
+            model=model,
+            conversation_mode=conversation_mode,
+            plain=plain,
+        )
+    except OctopError as exc:
+        fail_octop(exc)
 
 
 @chats.command("repl")
@@ -315,7 +344,11 @@ def send_chat(
 @click.option(
     "--user", "as_user", default=None, help="Act as user (username); defaults to agent owner."
 )
-@click.option("--session-key", default="cli")
+@click.option(
+    "--session-key",
+    default=None,
+    help="Session key to reuse. Defaults to a key scoped to this agent and user.",
+)
 @click.option("--thread-id", default=None, help="Pin this thread for every turn.")
 @click.option("--model", default=None)
 @click.option(
@@ -329,7 +362,7 @@ def send_chat(
 def repl(
     agent_id: str | None,
     as_user: str | None,
-    session_key: str,
+    session_key: str | None,
     thread_id: str | None,
     model: str | None,
     conversation_mode: str | None,
@@ -349,6 +382,7 @@ def repl(
     )
     from octop.cli.repl.session import ReplSession
     from octop.cli.repl.toolbar import format_repl_toolbar
+    from octop.infra.errors import OctopError
 
     aid = require_agent(agent_id)
     repl_state = ReplSession(
@@ -447,7 +481,13 @@ def repl(
                             click.echo("(server binds thread via session_key)")
                         continue
                     click.echo()
-                    result = await _run_repl_turn(chat, current_agent, text)
+                    try:
+                        result = await _run_repl_turn(chat, current_agent, text)
+                    except OctopError as exc:
+                        # e.g. an explicit --session-key owned by another agent.
+                        # Report it and keep the REPL alive.
+                        click.echo(f"error: {exc.message}", err=True)
+                        continue
                     repl_state.last_elapsed = result.elapsed
                     repl_state.apply_slash_text(result.text)
                     model_holder: list[str | None] = [repl_state.model]
