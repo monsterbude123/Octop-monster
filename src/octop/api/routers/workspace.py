@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import re
 from pathlib import Path
@@ -236,6 +238,13 @@ async def write_file(
         await ws.aupload_bytes(io_path, data)
     except Exception as exc:
         raise OctopError(ErrorCode.NOT_FOUND, f"cannot write {path!r}: {exc}") from exc
+    await asyncio.to_thread(
+        server.services.audit_repo.write,
+        actor=user.username,
+        action="workspace.file.write",
+        target=f"{agent_id}:{path}",
+        payload=json.dumps({"path": path, "size": len(data)}, ensure_ascii=False),
+    )
     return {"path": path, "size": len(data)}
 
 

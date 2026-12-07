@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any, Literal
@@ -526,6 +527,24 @@ async def patch_agent(
             visibility=body.visibility,
             group_ids=body.group_ids,
             shared=body.is_shared,
+        )
+    if updates:
+        await asyncio.to_thread(
+            server.services.audit_repo.write,
+            actor=user.username,
+            action="agent.config.update",
+            target=agent_id,
+            payload=json.dumps(
+                {
+                    "fields": sorted(updates.keys()),
+                    "values": {
+                        key: (value[:2000] if isinstance(value, str) else value)
+                        for key, value in updates.items()
+                    },
+                },
+                ensure_ascii=False,
+                default=str,
+            ),
         )
     return _row_dict(
         row,

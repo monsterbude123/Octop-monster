@@ -454,6 +454,18 @@ PERMISSIONS: dict[str, PermissionDef] = {
         page_zh="应用设置",
         page_en="App settings",
     ),
+    # Office rules — drafting, reviewing and projecting the rules of this
+    # office. Kept out of the baseline grants: approving a rule changes what
+    # every bot of the instance does.
+    "office_rules": _p(
+        "office_rules",
+        "admin",
+        "办公区规范",
+        "Office rules",
+        page="office",
+        page_zh="办公区",
+        page_en="Office",
+    ),
 }
 
 ALL_PERMISSION_KEYS: set[str] = set(PERMISSIONS)

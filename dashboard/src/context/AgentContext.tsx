@@ -66,6 +66,8 @@ export interface OctopAgent extends AgentRuntimeApiFields {
   config: Record<string, unknown>;
   /** Knowledge bases opened by default in new chats with this expert. */
   knowledge_base_ids?: string[];
+  /** Global skill packages mounted on this expert (list responses). */
+  skill_package_ids?: string[];
   /** Connectors opened by default in new chats with this expert. */
   mcp_servers?: string[];
   /** Aggregated unread count across all sessions for this agent (current user). */

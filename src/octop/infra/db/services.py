@@ -30,6 +30,7 @@ from octop.infra.db.repos.profile_avatars import ProfileAvatarRepo
 from octop.infra.db.repos.providers import ProviderRepo
 from octop.infra.db.repos.published_experts import PublishedExpertRepo
 from octop.infra.db.repos.resource_group_grants import ResourceGroupGrantRepo
+from octop.infra.db.repos.rule_specs import RuleSpecRepo
 from octop.infra.db.repos.secrets import SecretRepo
 from octop.infra.db.repos.sessions import SessionRepo
 from octop.infra.db.repos.settings import SettingsRepo
@@ -91,6 +92,7 @@ class RepoBundle:
     profile_avatar_repo: ProfileAvatarRepo
     control_file_repo: ControlFileRepo
     peer_delivery_repo: PeerDeliveryRepo
+    rule_spec_repo: RuleSpecRepo
 
     @classmethod
     def from_pool(cls, db: DatabasePool) -> RepoBundle:
@@ -133,6 +135,7 @@ class RepoBundle:
             profile_avatar_repo=ProfileAvatarRepo(db),
             control_file_repo=ControlFileRepo(db),
             peer_delivery_repo=PeerDeliveryRepo(db),
+            rule_spec_repo=RuleSpecRepo(db),
         )
 
 
@@ -273,6 +276,10 @@ class SharedServices:
     @property
     def control_file_repo(self) -> ControlFileRepo:
         return self.repos.control_file_repo
+
+    @property
+    def rule_spec_repo(self) -> RuleSpecRepo:
+        return self.repos.rule_spec_repo
 
     def avatars(self, kind: str) -> Any:
         from octop.infra.users.profile_avatar import AvatarNamespace

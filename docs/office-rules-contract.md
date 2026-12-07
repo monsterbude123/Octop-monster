@@ -114,12 +114,23 @@ draft ──submit──▶ pending ──approve──▶ approved ──projec
 **方案 A 的落地形态**（实测约束：codex 不读 git root 之上的目录）：
 
 ```
-<!-- octop:workspace-rules:<scope_key> sha=<content_sha> -->
+<!-- octop:workspace-rules:<scope_key> sha=<content_sha> rule=<rule_id> -->
 （工作区规则正文）
-<!-- /octop:workspace-rules:<scope_key> -->
+<!-- /octop:workspace-rules:<scope_key> rule=<rule_id> -->
 ```
 
 写在项目 `AGENTS.md` 的**末尾**；重投影时按标记整段替换，**保留项目原有内容**。
+
+> **实现补充（2026-12-07 落地时确定）**：标记块追加了 `rule=<rule_id>`。
+> 原因：原契约形状只带 `scope_key`，同一 scope 下两条规则会互相覆盖。
+> 解析时**必须**同时匹配 `sha` 与 `rule` 两个属性，缺一即视为「该规则尚未投影」。
+
+**office 级同样用标记块**（原契约只规定 workspace 级合段）：
+office 落点本身带用户/项目自有内容，整文件覆盖会毁掉它们 ⇒ office 落点也走标记块，
+标记名为 `octop:office-rules:office`（契约原文未定义 office 标记，取此名并在此登记为真源）。
+
+**冲突判定细则**：只有「落点**存在**该规则的块」时才可能判为冲突；块缺失按「尚未投影」处理，
+否则首次投影会被自己的空台账判成冲突。
 
 **幂等与对账契约**：
 - 写前比 sha：落点内容 sha == 真源 sha ⇒ 跳过写入（不产生无谓 diff）。
@@ -176,6 +187,10 @@ draft ──submit──▶ pending ──approve──▶ approved ──projec
 
 **贯穿要求**：每条规则显示**来自哪一层、来源文件、是否已投影生效**。
 新增权限键 ⇒ `dashboard/src/utils/permissions.ts` 的 `PERM` + `NAV_PERMISSIONS` + `pathPermissionKeys()` 三处联动。
+
+> **实现补充**：新增侧栏项 `office` 必须同时登记进
+> `src/octop/infra/users/preferences.py` 的 `SIDEBAR_NAV_KEYS`（后端白名单），
+> 否则用户保存侧栏布局时会被判 `unknown sidebar nav item`。
 
 ## 8. 交付与验收
 

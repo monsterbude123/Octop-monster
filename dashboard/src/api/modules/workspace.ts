@@ -7,6 +7,7 @@ import type {
   DailyMemoryFile,
   FileTreeNode,
   WorkspaceFileContent,
+  WorkspaceTreeEntry,
   SyncFromOpenClawRequest,
   SyncFromOpenClawResponse,
 } from "../types";
@@ -119,6 +120,17 @@ export const workspaceApi = {
         `/agents/${agentId}/workspace/mkdir?path=${encodeURIComponent(path)}`,
       ),
       { method: "POST" },
+    ),
+
+  /** Single-level listing of an agent workspace directory. */
+  getAgentWorkspaceTree: (
+    agentId: string,
+    path = "/",
+  ): Promise<WorkspaceTreeEntry[]> =>
+    request<WorkspaceTreeEntry[]>(
+      withFromWorkspace(
+        `/agents/${encodeURIComponent(agentId)}/workspace/tree?path=${encodeURIComponent(path)}`,
+      ),
     ),
 
   readWorkspaceFile: (

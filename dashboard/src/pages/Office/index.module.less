@@ -1,0 +1,322 @@
+// Office pages — the three layers of the office hierarchy.
+
+.officeBody {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-bottom: 24px;
+}
+
+.officeSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.officeSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.officeSectionTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fn-text-primary);
+}
+
+.officeScopeSelect {
+  min-width: 140px;
+}
+
+.officeHint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.officeGrid {
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+
+.officeTwoColumns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 12px;
+}
+
+.officeThreeColumns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.officeAssetList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.officeAgentLink {
+  font-size: 12px;
+  color: var(--fn-color-primary, #0969da);
+  text-decoration: none;
+}
+
+.identityCard {
+  padding: 16px 20px;
+}
+
+.identityFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 13px;
+  color: var(--fn-text-primary);
+}
+
+.ruleFact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ruleFactLabel {
+  color: var(--fn-text-tertiary);
+  font-size: 12px;
+}
+
+.ruleList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ruleCard {
+  padding-bottom: 12px;
+}
+
+.ruleState {
+  font-size: 12px;
+}
+
+.ruleTag {
+  margin-inline-end: 0;
+}
+
+.ruleFacts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.projectionList {
+  list-style: none;
+  margin: 8px 20px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.projectionRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+  min-width: 0;
+}
+
+.projectionPath {
+  font-family: var(--fn-font-mono, ui-monospace, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projectionDetail {
+  color: var(--fn-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ruleContent {
+  margin: 12px 20px 0;
+  padding: 12px;
+  max-height: 320px;
+  overflow: auto;
+  background: var(--fn-bg-secondary, #f6f8fa);
+  border-radius: 6px;
+  font-family: var(--fn-font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+// --- 待审面板 ---------------------------------------------------------------
+
+.pendingPanel {
+  padding-bottom: 24px;
+}
+
+.pendingList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pendingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: 8px;
+}
+
+.pendingMain {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.pendingTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fn-text-primary);
+}
+
+.pendingMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+}
+
+.pendingActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pendingDetail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pendingDetailTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pendingSectionTitle {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fn-text-secondary);
+}
+
+.pendingBaselineSource {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+  word-break: break-all;
+}
+
+.pendingDiff {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: 6px;
+}
+
+.pendingDetailActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+// --- 工作区 / bot 页 --------------------------------------------------------
+
+.projectList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.projectCard {
+  padding-bottom: 12px;
+}
+
+.projectMissing {
+  margin: 12px 20px 0;
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+}
+
+.subagentTree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subagentNode {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--fn-border-secondary);
+}
+
+.subagentButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.subagentDesc {
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+}
+
+.experienceList {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}

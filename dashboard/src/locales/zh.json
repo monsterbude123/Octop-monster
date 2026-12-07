@@ -370,7 +370,8 @@
     "saveFailed": "没能保存导航布局",
     "dragToReorder": "拖动排序",
     "chatHistory": "会话列表",
-    "passkeys": "通行密钥"
+    "passkeys": "通行密钥",
+    "office": "办公区"
   },
   "skillPackages": {
     "title": "技能包",
@@ -8970,5 +8971,145 @@
     "skipRulesHint": "例如：一次性查询问答、寒暄闲聊、临时草稿或不需要沉淀的中间调试内容。",
     "skipRulesPlaceholder": "描述不需要沉淀为长期记忆的信息类型，留空表示仅使用内置默认规则",
     "saveHint": "修改后，采用「继承全局」的专家会自动采用新配置；已显式自定义相应项目的专家不受影响。"
+  },
+  "office": {
+    "tabs": {
+      "overview": "概览",
+      "pending": "待审"
+    },
+    "title": "办公区",
+    "subtitle": "容器 / 宿主机层：全局规则、全局 skills、共享资产与 bot 名册",
+    "identity": {
+      "title": "实例身份",
+      "status": "状态",
+      "ok": "运行中",
+      "unknown": "未知",
+      "db": "数据库",
+      "connected": "已连接",
+      "users": "用户数",
+      "agents": "bot 数",
+      "channels": "通道"
+    },
+    "rules": {
+      "title": "全局规则",
+      "empty": "还没有规则",
+      "allScopes": "全部层级",
+      "scopeFilter": "层级筛选"
+    },
+    "skills": {
+      "title": "全局 skills",
+      "empty": "还没有全局 skill 包",
+      "count": "skill 数",
+      "mountStatus": "挂载状态",
+      "mounted": "已挂载 {{n}} 个 bot",
+      "unmounted": "未挂载"
+    },
+    "assets": {
+      "title": "共享资产",
+      "empty": "还没有共享资产",
+      "shared": "共享"
+    },
+    "roster": {
+      "title": "bot 名册",
+      "empty": "还没有 bot",
+      "workspace": "办公工作区",
+      "workspaceUnknown": "未绑定工作区",
+      "open": "进入"
+    },
+    "rule": {
+      "untitled": "未命名规范",
+      "idLabel": "规则 ID",
+      "sourceLayer": "来源层",
+      "sourceFile": "来源文件",
+      "projection": "投影状态",
+      "version": "版本",
+      "author": "提交人",
+      "scopeKey": "作用域定位",
+      "noProjection": "尚未投影到任何落点",
+      "scope": {
+        "office": "办公区级",
+        "workspace": "工作区级",
+        "project": "项目级",
+        "agent": "bot 级"
+      },
+      "status": {
+        "draft": "草稿",
+        "pending": "待审",
+        "approved": "已批准",
+        "rejected": "已驳回",
+        "projected": "已投影生效"
+      }
+    },
+    "projection": {
+      "applied": "已投影生效",
+      "failed": "已批准但投影失败",
+      "conflict": "落点被改过，需人工处理",
+      "stale": "落点内容已漂移",
+      "none": "未投影"
+    },
+    "pending": {
+      "empty": "没有待审的规范",
+      "approve": "批准",
+      "reject": "驳回",
+      "rejectTitle": "驳回这条规范",
+      "rejectHint": "驳回后规范回到草稿状态，请写明原因。",
+      "rejectReason": "驳回原因",
+      "confirmReject": "确认驳回",
+      "approveOk": "已批准并投影",
+      "approveConflict": "已批准，但落点被改过，需人工处理",
+      "approveFailedProjection": "已批准，但投影失败",
+      "approveStale": "已批准，但落点内容已漂移",
+      "approveFailed": "批准失败",
+      "rejectOk": "已驳回",
+      "rejectFailed": "驳回失败",
+      "loadFailed": "加载待审队列失败",
+      "detailTitle": "待审规范详情",
+      "diffTitle": "与当前生效版本的差异",
+      "diffUnavailable": "后端未提供历史版本，当前只能看到待审全文",
+      "contentTitle": "规范全文",
+      "baselineSource": "基线来源"
+    },
+    "workspace": {
+      "title": "工作区",
+      "rules": "工作区规则",
+      "rulesEmpty": "这个工作区还没有规则",
+      "bots": "在此办公的 bot",
+      "botsEmpty": "没有 bot 绑定到该工作区",
+      "projects": "项目",
+      "projectsEmpty": "工作区目录下没有项目",
+      "agentsMdMissing": "没有 AGENTS.md",
+      "projectRules": "已投影的工作区规则",
+      "scopeHint": "工作区规则的来源层",
+      "projectionHint": "工作区级规则会带来源标记合段进各项目 AGENTS.md；项目级规则原地读取，不投影。",
+      "back": "返回办公区"
+    },
+    "agent": {
+      "title": "bot",
+      "persona": "人格与职责",
+      "soul": "SOUL",
+      "identity": "One job / Anti-jobs",
+      "sourceFile": "来源文件",
+      "sourceLayer": "来源层",
+      "own": "bot 级",
+      "noSoul": "没有读到 SOUL.md",
+      "noIdentity": "没有读到 IDENTITY.md",
+      "skills": "自己的 skills",
+      "noSkills": "还没有 skills",
+      "subagents": "代理 Agent 树",
+      "noSubagents": "还没有子智能体",
+      "experience": "工作经验",
+      "trajectory": "轨迹",
+      "events": "事件数",
+      "memory": "记忆",
+      "changes": "文件改动",
+      "noChanges": "没有改动",
+      "work": "工作内容",
+      "workspace": "办公工作区",
+      "threads": "回合",
+      "noThreads": "还没有回合",
+      "noData": "暂无数据",
+      "rules": "适用规则",
+      "noRules": "没有适用规则"
+    }
   }
 }

@@ -101,7 +101,7 @@ async def test_tree_for_unknown_agent_404(env: Any) -> None:
 
 
 async def test_write_then_read_roundtrip(env: Any) -> None:
-    c, _srv, auth, aid = env
+    c, srv, auth, aid = env
     payload = "hello from workspace test\n"
     r = await c.put(
         f"/api/agents/{aid}/workspace/file",
@@ -112,6 +112,9 @@ async def test_write_then_read_roundtrip(env: Any) -> None:
     assert r.status_code == 200, r.text
     assert r.json()["path"] == "/notes.md"
     assert r.json()["size"] == len(payload.encode("utf-8"))
+
+    audited = srv.services.audit_repo.query(action="workspace.file.write", limit=10)
+    assert any(row.target == f"{aid}:/notes.md" for row in audited)
 
     r = await c.get(
         f"/api/agents/{aid}/workspace/file",

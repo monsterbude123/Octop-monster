@@ -20,6 +20,7 @@ import {
   GraduationCap,
   Shield,
   PanelsTopLeft,
+  Building2,
 } from "lucide-react";
 import type { OctopUser } from "../api/modules/auth";
 import { navAllowed, userCan } from "../utils/permissions";
@@ -69,6 +70,7 @@ export interface NavSection {
 export const SIDEBAR_NAV_KEYS = [
   "chat",
   "experts",
+  "office",
   "tasks",
   "token-usage",
   "personalization",
@@ -167,6 +169,14 @@ export function buildNavSections(
       path: "/experts",
       icon: <GraduationCap size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.experts",
+    });
+  }
+  if (navAllowed(user, "office")) {
+    topItems.push({
+      key: "office",
+      path: "/office",
+      icon: <Building2 size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.office",
     });
   }
   if (navAllowed(user, "tasks")) {

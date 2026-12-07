@@ -84,6 +84,8 @@ export const PERM = {
   experts: ["experts"],
   tasks: ["tasks"],
   tokenUsage: ["token_usage"],
+  /** Office rules — the office / workspace / project / agent layers. */
+  officeRules: ["office_rules"],
 } as const satisfies Record<string, readonly string[]>;
 
 /** Sidebar item key → permission keys. Shared with path guards. */
@@ -109,6 +111,7 @@ export const PLUGIN_TAB_PERMISSIONS = {
 
 export const NAV_PERMISSIONS = {
   experts: PERM.experts,
+  office: PERM.officeRules,
   tasks: PERM.tasks,
   "token-usage": PERM.tokenUsage,
   personalization: PERM.personalization,
@@ -351,6 +354,10 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
   }
   if (pathname === "/experts" || pathname.startsWith("/experts/")) {
     return PERM.experts;
+  }
+  // Office rules — the office page and its workspace / agent drill-downs.
+  if (pathname === "/office" || pathname.startsWith("/office/")) {
+    return PERM.officeRules;
   }
   if (pathname === "/tasks" || pathname.startsWith("/tasks/")) {
     return PERM.tasks;

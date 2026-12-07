@@ -4,6 +4,9 @@ import { Navigate, useLocation } from "react-router-dom";
 
 // Lazy-loaded pages — Common
 const ExpertsPage = lazy(() => import("../pages/Experts"));
+const OfficePage = lazy(() => import("../pages/Office"));
+const OfficeWorkspacePage = lazy(() => import("../pages/Office/Workspace"));
+const OfficeAgentPage = lazy(() => import("../pages/Office/Agent"));
 const CronJobsPage = lazy(() => import("../pages/Control/CronJobs"));
 const ConnectorsPage = lazy(() => import("../pages/Agent/Connectors"));
 const SkillPackagesPage = lazy(() => import("../pages/SkillPackages"));
@@ -60,6 +63,7 @@ export const pathToKey: Record<string, string> = {
   "/chat": "chat",
   // Common
   "/experts": "experts",
+  "/office": "office",
   "/tasks": "tasks",
   "/connectors": "connectors",
   "/skill-packages": "skill-packages",
@@ -150,6 +154,7 @@ export function isPersonalizationPath(pathname: string): boolean {
 
 export function resolveSelectedKey(pathname: string): string {
   if (pathToKey[pathname]) return pathToKey[pathname];
+  if (pathname.startsWith("/office/")) return "office";
   if (pathname.startsWith("/chat/")) return "chat";
   if (pathname.startsWith("/workbench/")) return "workbench";
   if (pathname.startsWith("/remote-desktop/")) return "remote-desktop";
@@ -165,6 +170,10 @@ export const routeConfigs: RouteConfig[] = [
 
   // Common
   { path: "/experts", element: <ExpertsPage /> },
+  // Office rules — office / workspace / agent layers (contract §7).
+  { path: "/office/workspaces/:workspaceId", element: <OfficeWorkspacePage /> },
+  { path: "/office/agents/:agentId", element: <OfficeAgentPage /> },
+  { path: "/office", element: <OfficePage /> },
   { path: "/tasks", element: <CronJobsPage /> },
   { path: "/connectors", element: <ConnectorsPage /> },
   { path: "/skill-packages", element: <SkillPackagesPage /> },

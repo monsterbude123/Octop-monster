@@ -28,6 +28,14 @@ export interface FileTreeNode {
   children: FileTreeNode[];
 }
 
+/** One entry of an agent workspace directory listing (single level). */
+export interface WorkspaceTreeEntry {
+  path: string;
+  is_dir?: boolean;
+  size?: number;
+  modified_at?: number | string;
+}
+
 export interface WorkspaceFileContent {
   name: string;
   path: string;

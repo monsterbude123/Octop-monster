@@ -137,6 +137,27 @@ async def test_agent_call_guard_fields_round_trip(env):
     assert r.status_code == 422
 
 
+async def test_agent_config_update_is_audited(env):
+    c, srv, auth = env
+    created = await c.post(
+        "/api/agents",
+        headers=auth,
+        json={"name": "audited-bot", "config": {"providers": ["openai"]}},
+    )
+    assert created.status_code == 201, created.text
+    agent_id = created.json()["agent_id"]
+
+    r = await c.patch(
+        f"/api/agents/{agent_id}",
+        headers=auth,
+        json={"config": {"plugins": {}}},
+    )
+    assert r.status_code == 200, r.text
+
+    audited = srv.services.audit_repo.query(action="agent.config.update", limit=10)
+    assert any(row.target == agent_id for row in audited)
+
+
 async def test_agent_compaction_is_per_expert_and_preserved(env):
     c, _, auth = env
     r = await c.post(

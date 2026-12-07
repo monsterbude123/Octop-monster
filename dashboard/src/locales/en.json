@@ -370,7 +370,8 @@
     "saveFailed": "Could not save the navigation layout",
     "dragToReorder": "Drag to reorder",
     "chatHistory": "Session list",
-    "passkeys": "Passkeys"
+    "passkeys": "Passkeys",
+    "office": "Office"
   },
   "skillPackages": {
     "title": "Skill Packages",
@@ -8970,5 +8971,145 @@
     "skipRulesHint": "For example: one-off queries, casual small talk, temporary drafts, or noisy debugging output.",
     "skipRulesPlaceholder": "Describe what should be skipped during extraction (leave blank for built-in defaults)",
     "saveHint": "Saving applies immediately to experts set to \"Inherit global\" without affecting experts with custom overrides."
+  },
+  "office": {
+    "tabs": {
+      "overview": "Overview",
+      "pending": "Pending review"
+    },
+    "title": "Office",
+    "subtitle": "Container / host layer: global rules, global skills, shared assets and the bot roster",
+    "identity": {
+      "title": "Instance identity",
+      "status": "Status",
+      "ok": "Running",
+      "unknown": "Unknown",
+      "db": "Database",
+      "connected": "Connected",
+      "users": "Users",
+      "agents": "Bots",
+      "channels": "Channels"
+    },
+    "rules": {
+      "title": "Global rules",
+      "empty": "No rules yet",
+      "allScopes": "All layers",
+      "scopeFilter": "Layer filter"
+    },
+    "skills": {
+      "title": "Global skills",
+      "empty": "No global skill packages yet",
+      "count": "Skills",
+      "mountStatus": "Mount status",
+      "mounted": "Mounted on {{n}} bots",
+      "unmounted": "Not mounted"
+    },
+    "assets": {
+      "title": "Shared assets",
+      "empty": "No shared assets yet",
+      "shared": "Shared"
+    },
+    "roster": {
+      "title": "Bot roster",
+      "empty": "No bots yet",
+      "workspace": "Workspaces",
+      "workspaceUnknown": "No workspace",
+      "open": "Open"
+    },
+    "rule": {
+      "untitled": "Untitled rule",
+      "idLabel": "Rule ID",
+      "sourceLayer": "Source layer",
+      "sourceFile": "Source file",
+      "projection": "Projection",
+      "version": "Version",
+      "author": "Author",
+      "scopeKey": "Scope key",
+      "noProjection": "Not projected anywhere yet",
+      "scope": {
+        "office": "Office level",
+        "workspace": "Workspace level",
+        "project": "Project level",
+        "agent": "Bot level"
+      },
+      "status": {
+        "draft": "Draft",
+        "pending": "Pending",
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "projected": "Projected"
+      }
+    },
+    "projection": {
+      "applied": "Projected",
+      "failed": "Approved but projection failed",
+      "conflict": "Target was edited — needs a human",
+      "stale": "Target content drifted",
+      "none": "Not projected"
+    },
+    "pending": {
+      "empty": "No rules waiting for review",
+      "approve": "Approve",
+      "reject": "Reject",
+      "rejectTitle": "Reject this rule",
+      "rejectHint": "A rejected rule goes back to draft — please state why.",
+      "rejectReason": "Reason",
+      "confirmReject": "Reject",
+      "approveOk": "Approved and projected",
+      "approveConflict": "Approved, but a target was edited — needs a human",
+      "approveFailedProjection": "Approved, but the projection failed",
+      "approveStale": "Approved, but a target drifted",
+      "approveFailed": "Approval failed",
+      "rejectOk": "Rejected",
+      "rejectFailed": "Rejection failed",
+      "loadFailed": "Could not load the review queue",
+      "detailTitle": "Rule under review",
+      "diffTitle": "Diff against the effective version",
+      "diffUnavailable": "The backend keeps no version history — only the pending text is shown",
+      "contentTitle": "Rule text",
+      "baselineSource": "Baseline from"
+    },
+    "workspace": {
+      "title": "Workspace",
+      "rules": "Workspace rules",
+      "rulesEmpty": "This workspace has no rules yet",
+      "bots": "Bots working here",
+      "botsEmpty": "No bot is bound to this workspace",
+      "projects": "Projects",
+      "projectsEmpty": "No projects in this workspace directory",
+      "agentsMdMissing": "No AGENTS.md",
+      "projectRules": "Projected workspace rules",
+      "scopeHint": "Source layer of workspace rules",
+      "projectionHint": "Workspace rules are merged into every project AGENTS.md with a source marker; project rules are read in place and never projected.",
+      "back": "Back to the office"
+    },
+    "agent": {
+      "title": "Bot",
+      "persona": "Persona and duties",
+      "soul": "SOUL",
+      "identity": "One job / Anti-jobs",
+      "sourceFile": "Source file",
+      "sourceLayer": "Source layer",
+      "own": "Bot level",
+      "noSoul": "No SOUL.md found",
+      "noIdentity": "No IDENTITY.md found",
+      "skills": "Own skills",
+      "noSkills": "No skills yet",
+      "subagents": "Sub-agent tree",
+      "noSubagents": "No sub-agents yet",
+      "experience": "Working experience",
+      "trajectory": "Trajectory",
+      "events": "Events",
+      "memory": "Memory",
+      "changes": "File changes",
+      "noChanges": "No changes",
+      "work": "Work in progress",
+      "workspace": "Workspaces",
+      "threads": "Turns",
+      "noThreads": "No turns yet",
+      "noData": "No data yet",
+      "rules": "Applicable rules",
+      "noRules": "No applicable rules"
+    }
   }
 }

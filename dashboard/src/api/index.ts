@@ -34,6 +34,7 @@ import { mbtiApi } from "./modules/mbti";
 import { terminalAiApi } from "./modules/terminalAi";
 import { ssoApi } from "./modules/sso";
 import { knowledgeBasesApi } from "./modules/knowledgeBases";
+import { officeRulesApi } from "./modules/officeRules";
 
 export const api = {
   // Root
@@ -87,6 +88,9 @@ export const api = {
 
   // Terminal AI
   ...terminalAiApi,
+
+  // Office rules (office / workspace / project / agent layers)
+  ...officeRulesApi,
 };
 
 export default api;

@@ -152,6 +152,14 @@ OPENAPI_TAGS: list[dict[str, str]] = [
     },
     {"name": "workspace", "description": "Agent workspace file tree: list, read, write, upload."},
     {
+        "name": "office",
+        "description": (
+            "Office rules: the source of truth of the rules of this office, "
+            "their review flow, and the ledger of the places they were "
+            "projected into."
+        ),
+    },
+    {
         "name": "git",
         "description": (
             "Git view over a local agent workspace: status, diff, log and "

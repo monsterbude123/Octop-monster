@@ -51,6 +51,7 @@ GATED_FILES = [
     "routers/subagents.py",
     "routers/terminal.py",
     "routers/acp.py",
+    "routers/office_rules.py",
 ]
 
 
