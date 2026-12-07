@@ -9054,6 +9054,7 @@
       "scopeKey": "Scope key",
       "noProjection": "Not projected anywhere yet",
       "targets": "Targets",
+      "targetMore": "+ {{n}} more",
       "targetCount": "{{n}}",
       "expandBody": "Expand",
       "collapseBody": "Collapse",

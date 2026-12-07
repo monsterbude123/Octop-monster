@@ -9054,6 +9054,7 @@
       "scopeKey": "作用域定位",
       "noProjection": "尚未投影到任何落点",
       "targets": "落点",
+      "targetMore": "等 {{n}} 个",
       "targetCount": "{{n}} 个",
       "expandBody": "展开全文",
       "collapseBody": "收起正文",

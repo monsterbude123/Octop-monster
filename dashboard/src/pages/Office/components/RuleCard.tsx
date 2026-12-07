@@ -75,9 +75,17 @@ export default function RuleCard({
             {
               label: t("office.rule.sourceFile", "来源文件"),
               value:
-                targets.length > 0
-                  ? targets.join(" · ")
-                  : t("office.rule.noProjection", "尚未投影到任何落点"),
+                targets.length === 0
+                  ? t("office.rule.noProjection", "尚未投影到任何落点")
+                  : targets.length === 1
+                  ? targets[0]
+                  : `${targets[0]} ${t(
+                      "office.rule.targetMore",
+                      "等 {{n}} 个",
+                      {
+                        n: targets.length,
+                      },
+                    )}`,
             },
             {
               label: t("office.rule.version", "版本"),
