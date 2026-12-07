@@ -259,26 +259,24 @@ export default function OfficePage() {
 
   const ruleActions = selectedRule ? (
     <div className={styles.panelActions}>
+      <Button
+        size="small"
+        onClick={() => {
+          setEditing(selectedRule);
+          setEditText(selectedRule.content);
+        }}
+      >
+        {t("office.rule.edit", "编辑内容")}
+      </Button>
       {selectedRule.status === "draft" || selectedRule.status === "rejected" ? (
-        <>
-          <Button
-            size="small"
-            onClick={() => {
-              setEditing(selectedRule);
-              setEditText(selectedRule.content);
-            }}
-          >
-            {t("office.rule.edit", "编辑内容")}
-          </Button>
-          <Button
-            size="small"
-            type="primary"
-            loading={busy}
-            onClick={() => void submitRule(selectedRule)}
-          >
-            {t("office.rule.submit", "提交待审")}
-          </Button>
-        </>
+        <Button
+          size="small"
+          type="primary"
+          loading={busy}
+          onClick={() => void submitRule(selectedRule)}
+        >
+          {t("office.rule.submit", "提交待审")}
+        </Button>
       ) : null}
       {selectedRule.status === "pending" ? (
         <>
