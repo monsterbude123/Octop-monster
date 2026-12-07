@@ -8973,6 +8973,31 @@
     "saveHint": "修改后，采用「继承全局」的专家会自动采用新配置；已显式自定义相应项目的专家不受影响。"
   },
   "office": {
+    "tree": {
+      "title": "规则树",
+      "search": "搜索文件 / 规则",
+      "rules": "规则",
+      "workspaces": "工作区",
+      "projects": "项目",
+      "skills": "skills",
+      "bots": "bot",
+      "unitRules": "条",
+      "unitBots": "个 bot",
+      "unitSkills": "个 skill",
+      "unitItems": "个",
+      "counts": "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}"
+    },
+    "panel": {
+      "content": "内容",
+      "ledger": "投影台账",
+      "ledgerEmpty": "全部落点已投影生效",
+      "ledgerTitle": "投影台账 · 异常",
+      "selectNode": "在左侧树里选一个节点",
+      "directories": "目录内容"
+    },
+    "action": {
+      "failed": "操作失败"
+    },
     "tabs": {
       "overview": "概览",
       "pending": "待审"
@@ -9007,7 +9032,9 @@
     "assets": {
       "title": "共享资产",
       "empty": "还没有共享资产",
-      "shared": "共享"
+      "shared": "共享",
+      "yes": "是",
+      "no": "否"
     },
     "roster": {
       "title": "bot 名册",
@@ -9026,6 +9053,26 @@
       "author": "提交人",
       "scopeKey": "作用域定位",
       "noProjection": "尚未投影到任何落点",
+      "targets": "落点",
+      "targetCount": "{{n}} 个",
+      "expandBody": "展开全文",
+      "collapseBody": "收起正文",
+      "edit": "编辑内容",
+      "submit": "提交待审",
+      "submitOk": "已提交待审",
+      "reject": "驳回（不删除）",
+      "reconcile": "对账落点",
+      "reconcileOk": "已对账落点",
+      "editTitle": "编辑规范正文",
+      "saveDraft": "保存为草稿",
+      "savedDraft": "已保存为草稿",
+      "editHint": "改正文 = 版本 +1 并回到「草稿」，要走提交待审才生效。",
+      "create": "新建规范",
+      "createTitle": "新建规范（草稿）",
+      "created": "已创建草稿",
+      "scope": "层级",
+      "scopeKeyPlaceholder": "例如 workspaces/alpha",
+      "titleLabel": "标题",
       "scope": {
         "office": "办公区级",
         "workspace": "工作区级",
@@ -9045,7 +9092,12 @@
       "failed": "已批准但投影失败",
       "conflict": "落点被改过，需人工处理",
       "stale": "落点内容已漂移",
-      "none": "未投影"
+      "none": "未投影",
+      "target": "落点",
+      "state": "状态",
+      "reason": "原因",
+      "expandReason": "展开原因",
+      "collapseReason": "收起原因"
     },
     "pending": {
       "empty": "没有待审的规范",
@@ -9109,7 +9161,9 @@
       "noThreads": "还没有回合",
       "noData": "暂无数据",
       "rules": "适用规则",
-      "noRules": "没有适用规则"
+      "noRules": "没有适用规则",
+      "description": "说明",
+      "drillDown": "下钻"
     }
   }
 }

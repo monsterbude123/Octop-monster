@@ -1,9 +1,14 @@
 /**
  * Office page — the office layer of the office hierarchy (容器 | 宿主机).
  *
- * Shows what the whole instance agrees on: the global rules, the global
- * skills, the shared assets and the bot roster (including where each bot
- * works). The 「待审」 tab carries the review queue of the contract (§7).
+ * The page shows what the whole instance agrees on: the global rules, the
+ * global skills, the shared assets and the bot roster (including where each
+ * bot works). The 「待审」 tab carries the review queue of the contract (§7).
+ *
+ * The shape is a **file tree** (contract §7 / design truth: the rules live in
+ * files, so the interface shows them as files): the left pane is the tree
+ * drawn on a canvas, the right pane is the content of the selected node —
+ * content / projection ledger, without leaving the page.
  *
  * API (all via request() which already prefixes /api):
  *   GET  /health                     → instance identity
@@ -13,21 +18,15 @@
  *   GET  /skill-packages             → global skill packages
  *   GET  /agents                     → bot roster (via AgentContext)
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Empty, Select, Skeleton, Tag } from "antd";
+import { Button, Input, Modal, Select } from "antd";
+import { message } from "@/utils/antdMessage";
 import PageShell from "../../layouts/PageShell";
 import TabBar from "../../components/TabLabel/TabBar";
-import {
-  OctopCard,
-  OctopCardDesc,
-  OctopCardGrid,
-  OctopCardHeader,
-  OctopCardName,
-  OctopCardNameRow,
-  OctopCardTitleBlock,
-} from "../../components/OctopCard/OctopCard";
+import { EmptyState } from "../../components/EmptyState";
+import { ListSkeleton } from "../../components/Skeleton";
 import { officeRulesApi } from "../../api/modules/officeRules";
 import { rootApi, type OctopHealth } from "../../api/modules/root";
 import { skillPackagesApi } from "../../api/modules/skillPackages";
@@ -40,14 +39,23 @@ import type { SkillPackage } from "../../api/types/skillPackage";
 import { useAgent } from "../../context/AgentContext";
 import PendingPanel from "./components/PendingPanel";
 import RuleCard from "./components/RuleCard";
+import RuleTree from "./components/RuleTree";
+import StatusChip from "./components/StatusChip";
+import FactGrid from "./components/FactGrid";
 import { agentRootDir } from "./components/effectiveBaseline";
+import {
+  buildOfficeTree,
+  findNode,
+  groupProjections,
+  nodePath,
+} from "./components/officeTree";
 import { scopeLabel } from "./components/labels";
 import styles from "./index.module.less";
 
 type OfficeTab = "overview" | "pending";
+type PanelTab = "content" | "ledger";
 
-const SCOPE_OPTIONS: { value: OfficeRuleScope | ""; label: string }[] = [
-  { value: "", label: "全部层级" },
+const SCOPE_OPTIONS: { value: OfficeRuleScope; label: string }[] = [
   { value: "office", label: "办公区级" },
   { value: "workspace", label: "工作区级" },
   { value: "project", label: "项目级" },
@@ -55,7 +63,7 @@ const SCOPE_OPTIONS: { value: OfficeRuleScope | ""; label: string }[] = [
 ];
 
 export default function OfficePage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { agents } = useAgent();
   const [tab, setTab] = useState<OfficeTab>("overview");
   const [health, setHealth] = useState<OctopHealth | null>(null);
@@ -63,7 +71,23 @@ export default function OfficePage() {
   const [projections, setProjections] = useState<OfficeRuleProjection[]>([]);
   const [packages, setPackages] = useState<SkillPackage[]>([]);
   const [loading, setLoading] = useState(true);
-  const [scope, setScope] = useState<OfficeRuleScope | "">("");
+  const [selectedId, setSelectedId] = useState<string>("office");
+  const [query, setQuery] = useState("");
+  const [panelTab, setPanelTab] = useState<PanelTab>("content");
+  const [busy, setBusy] = useState(false);
+
+  const [editing, setEditing] = useState<OfficeRuleSpec | null>(null);
+  const [editText, setEditText] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createScope, setCreateScope] = useState<OfficeRuleScope>("office");
+  const [createScopeKey, setCreateScopeKey] = useState("");
+  const [createTitle, setCreateTitle] = useState("");
+  const [createContent, setCreateContent] = useState("");
+  const [rejectTarget, setRejectTarget] = useState<OfficeRuleSpec | null>(null);
+  const [rejectReason, setRejectReason] = useState("");
+
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,7 +96,9 @@ export default function OfficePage() {
         await Promise.all([
           rootApi.getHealth().catch(() => null),
           officeRulesApi.list().catch(() => [] as OfficeRuleSpec[]),
-          officeRulesApi.projections().catch(() => [] as OfficeRuleProjection[]),
+          officeRulesApi
+            .projections()
+            .catch(() => [] as OfficeRuleProjection[]),
           skillPackagesApi.list().catch(() => [] as SkillPackage[]),
         ]);
       setHealth(healthResult);
@@ -88,34 +114,509 @@ export default function OfficePage() {
     void load();
   }, [load]);
 
-  const projectionsByRule = useMemo(() => {
-    const map = new Map<string, OfficeRuleProjection[]>();
-    for (const projection of projections) {
-      const list = map.get(projection.rule_id) ?? [];
-      list.push(projection);
-      map.set(projection.rule_id, list);
-    }
-    return map;
-  }, [projections]);
-
-  const visibleRules = useMemo(
-    () => (scope ? rules.filter((rule) => rule.scope === scope) : rules),
-    [rules, scope],
+  const tree = useMemo(
+    () =>
+      buildOfficeTree({
+        t: tRef.current,
+        health,
+        rules,
+        projections,
+        packages,
+        agents,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [health, rules, projections, packages, agents, i18n.language],
   );
 
-  /** How many bots mount a global skill package. */
-  const mountCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const agent of agents) {
-      for (const packageId of agent.skill_package_ids ?? []) {
-        counts.set(packageId, (counts.get(packageId) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [agents]);
+  const selectedNode = useMemo(
+    () => findNode(tree, selectedId),
+    [tree, selectedId],
+  );
+  const trail = useMemo(() => nodePath(tree, selectedId), [tree, selectedId]);
+  const projectionsByRule = useMemo(
+    () => groupProjections(projections),
+    [projections],
+  );
 
-  const sharedPackages = packages.filter((pkg) => pkg.shared);
-  const sharedAgents = agents.filter((agent) => agent.is_shared);
+  const selectedRule = useMemo(() => {
+    if (!selectedNode || !selectedNode.id.startsWith("rule:")) return null;
+    const ruleId = selectedNode.id.slice("rule:".length);
+    return rules.find((rule) => rule.rule_id === ruleId) ?? null;
+  }, [rules, selectedNode]);
+
+  const run = useCallback(async (task: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await task();
+    } catch (e) {
+      message.error(
+        (e as Error).message ??
+          tRef.current("office.action.failed", "操作失败"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const submitRule = useCallback(
+    (rule: OfficeRuleSpec) =>
+      run(async () => {
+        await officeRulesApi.submit(rule.rule_id);
+        message.success(tRef.current("office.rule.submitOk", "已提交待审"));
+        await load();
+      }),
+    [load, run],
+  );
+
+  const approveRule = useCallback(
+    (rule: OfficeRuleSpec) =>
+      run(async () => {
+        const result = await officeRulesApi.approve(rule.rule_id);
+        const failed = result.projections.filter((p) => p.state === "failed");
+        const conflict = result.projections.filter(
+          (p) => p.state === "conflict",
+        );
+        if (conflict.length > 0) {
+          message.warning(
+            tRef.current(
+              "office.pending.approveConflict",
+              "已批准，但落点被改过，需人工处理",
+            ),
+          );
+        } else if (failed.length > 0) {
+          message.warning(
+            tRef.current(
+              "office.pending.approveFailedProjection",
+              "已批准，但投影失败",
+            ),
+          );
+        } else {
+          message.success(
+            tRef.current("office.pending.approveOk", "已批准并投影"),
+          );
+        }
+        await load();
+      }),
+    [load, run],
+  );
+
+  const rejectRule = useCallback(
+    () =>
+      run(async () => {
+        if (!rejectTarget) return;
+        await officeRulesApi.reject(rejectTarget.rule_id, rejectReason.trim());
+        message.success(tRef.current("office.pending.rejectOk", "已驳回"));
+        setRejectTarget(null);
+        setRejectReason("");
+        await load();
+      }),
+    [load, rejectReason, rejectTarget, run],
+  );
+
+  const reconcileRule = useCallback(
+    (rule: OfficeRuleSpec) =>
+      run(async () => {
+        await officeRulesApi.reconcile(rule.rule_id);
+        message.success(tRef.current("office.rule.reconcileOk", "已对账落点"));
+        await load();
+      }),
+    [load, run],
+  );
+
+  const saveEdit = useCallback(
+    () =>
+      run(async () => {
+        if (!editing) return;
+        await officeRulesApi.update(editing.rule_id, {
+          title: editing.title,
+          content: editText,
+        });
+        message.success(tRef.current("office.rule.savedDraft", "已保存为草稿"));
+        setEditing(null);
+        await load();
+      }),
+    [editText, editing, load, run],
+  );
+
+  const createRule = useCallback(
+    () =>
+      run(async () => {
+        await officeRulesApi.create({
+          scope: createScope,
+          scope_key: createScopeKey.trim(),
+          title: createTitle.trim(),
+          content: createContent,
+        });
+        message.success(tRef.current("office.rule.created", "已创建草稿"));
+        setCreating(false);
+        setCreateTitle("");
+        setCreateContent("");
+        setCreateScopeKey("");
+        await load();
+      }),
+    [createContent, createScope, createScopeKey, createTitle, load, run],
+  );
+
+  const ruleActions = selectedRule ? (
+    <div className={styles.panelActions}>
+      {selectedRule.status === "draft" || selectedRule.status === "rejected" ? (
+        <>
+          <Button
+            size="small"
+            onClick={() => {
+              setEditing(selectedRule);
+              setEditText(selectedRule.content);
+            }}
+          >
+            {t("office.rule.edit", "编辑内容")}
+          </Button>
+          <Button
+            size="small"
+            type="primary"
+            loading={busy}
+            onClick={() => void submitRule(selectedRule)}
+          >
+            {t("office.rule.submit", "提交待审")}
+          </Button>
+        </>
+      ) : null}
+      {selectedRule.status === "pending" ? (
+        <>
+          <Button
+            size="small"
+            type="primary"
+            loading={busy}
+            onClick={() => void approveRule(selectedRule)}
+          >
+            {t("office.pending.approve", "批准")}
+          </Button>
+          <Button
+            size="small"
+            danger
+            onClick={() => {
+              setRejectTarget(selectedRule);
+              setRejectReason("");
+            }}
+          >
+            {t("office.rule.reject", "驳回（不删除）")}
+          </Button>
+        </>
+      ) : null}
+      <Button
+        size="small"
+        loading={busy}
+        onClick={() => void reconcileRule(selectedRule)}
+      >
+        {t("office.rule.reconcile", "对账落点")}
+      </Button>
+    </div>
+  ) : null;
+
+  const panelBody = (() => {
+    if (loading && rules.length === 0) {
+      return <ListSkeleton rows={5} />;
+    }
+    if (panelTab === "ledger") {
+      const rows = projections.filter((p) => p.state !== "applied");
+      if (rows.length === 0) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.panel.ledgerEmpty", "全部落点已投影生效")}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.panel.ledgerTitle", "投影台账 · 异常")}
+          </h3>
+          <ul className={styles.ledgerList}>
+            {rows.map((row) => {
+              const rule = rules.find((item) => item.rule_id === row.rule_id);
+              return (
+                <li
+                  key={`${row.target_kind}:${row.target_id}`}
+                  className={styles.ledgerRow}
+                >
+                  <div className={styles.ledgerHead}>
+                    <span className={styles.ledgerTitle}>
+                      {rule?.title ?? row.rule_id}
+                    </span>
+                    <StatusChip kind="projection" state={row.state} t={t} />
+                  </div>
+                  <p className={styles.ledgerTarget}>{row.target_path}</p>
+                  {row.detail ? (
+                    <p className={styles.ledgerDetail}>{row.detail}</p>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      );
+    }
+
+    if (!selectedNode) {
+      return (
+        <EmptyState
+          variant="mascot"
+          description={t("office.panel.selectNode", "在左侧树里选一个节点")}
+        />
+      );
+    }
+
+    const id = selectedNode.id;
+    if (id === "office") {
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.identity.title", "实例身份")}
+          </h3>
+          <FactGrid
+            items={[
+              {
+                label: t("office.identity.status", "状态"),
+                value: health?.ok
+                  ? t("office.identity.ok", "运行中")
+                  : t("office.identity.unknown", "未知"),
+              },
+              {
+                label: t("office.identity.db", "数据库"),
+                value: health?.db
+                  ? t("office.identity.connected", "已连接")
+                  : t("office.identity.unknown", "未知"),
+              },
+              {
+                label: t("office.identity.users", "用户数"),
+                value: health?.users_loaded ?? "-",
+              },
+              {
+                label: t("office.identity.agents", "bot 数"),
+                value: health?.agents_running ?? "-",
+              },
+              {
+                label: t("office.identity.channels", "通道"),
+                value: health?.channels?.length ?? 0,
+              },
+              {
+                label: t("office.rules.title", "全局规则"),
+                value: rules.length,
+              },
+            ]}
+          />
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.panel.directories", "目录内容")}
+          </h3>
+          <ul className={styles.panelList}>
+            {(selectedNode.children ?? []).map((child) => (
+              <li key={child.id}>
+                <button
+                  type="button"
+                  className={styles.panelLink}
+                  onClick={() => setSelectedId(child.id)}
+                >
+                  {child.name}
+                  <span className={styles.panelLinkMeta}>{child.meta}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
+
+    if (id.startsWith("scope:")) {
+      const scope = id.slice("scope:".length) as OfficeRuleScope;
+      const own = rules.filter((rule) => rule.scope === scope);
+      if (own.length === 0) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.rules.empty", "还没有规则")}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>
+            {scopeLabel(scope, t)} · {own.length}
+          </h3>
+          <div className={styles.ruleList}>
+            {own.map((rule) => (
+              <RuleCard
+                key={rule.rule_id}
+                rule={rule}
+                projections={projectionsByRule.get(rule.rule_id) ?? []}
+              />
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (selectedRule) {
+      return (
+        <div className={styles.panelSection}>
+          <RuleCard
+            rule={selectedRule}
+            projections={projectionsByRule.get(selectedRule.rule_id) ?? []}
+          />
+        </div>
+      );
+    }
+
+    if (id.startsWith("ws:")) {
+      const path = id.slice("ws:".length);
+      const members = agents.filter((agent) => agentRootDir(agent) === path);
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>{path}</h3>
+          <FactGrid
+            items={[
+              {
+                label: t("office.tree.bots", "bot"),
+                value: members.length,
+              },
+              {
+                label: t("office.workspace.rules", "工作区规则"),
+                value: rules.filter(
+                  (rule) =>
+                    rule.scope === "workspace" &&
+                    rule.scope_key.replace(/\\/g, "/") ===
+                      path.replace(/\\/g, "/"),
+                ).length,
+              },
+            ]}
+          />
+          <ul className={styles.panelList}>
+            {members.map((agent) => (
+              <li key={agent.agent_id}>
+                <Link
+                  className={styles.panelLink}
+                  to={`/office/agents/${encodeURIComponent(agent.agent_id)}`}
+                >
+                  {agent.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
+
+    if (id.startsWith("pkg:")) {
+      const pkgId = id.slice("pkg:".length);
+      const pkg = packages.find((item) => item.id === pkgId);
+      if (!pkg) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.skills.empty", "还没有全局 skill 包")}
+          />
+        );
+      }
+      const mounted = agents.filter((agent) =>
+        (agent.skill_package_ids ?? []).includes(pkg.id),
+      ).length;
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>{pkg.name}</h3>
+          <FactGrid
+            items={[
+              {
+                label: t("office.skills.count", "skill 数"),
+                value: pkg.skill_count,
+              },
+              {
+                label: t("office.skills.mountStatus", "挂载状态"),
+                value:
+                  mounted > 0
+                    ? t("office.skills.mounted", "已挂载 {{n}} 个 bot", {
+                        n: mounted,
+                      })
+                    : t("office.skills.unmounted", "未挂载"),
+              },
+              {
+                label: t("office.assets.shared", "共享"),
+                value: pkg.shared
+                  ? t("office.assets.yes", "是")
+                  : t("office.assets.no", "否"),
+              },
+            ]}
+          />
+        </div>
+      );
+    }
+
+    if (id.startsWith("bot:")) {
+      const agentId = id.slice("bot:".length);
+      const agent = agents.find((item) => item.agent_id === agentId);
+      if (!agent) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.roster.empty", "还没有 bot")}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>{agent.name}</h3>
+          <FactGrid
+            items={[
+              {
+                label: t("office.roster.workspace", "办公工作区"),
+                value:
+                  agentRootDir(agent) ??
+                  t("office.roster.workspaceUnknown", "未绑定工作区"),
+              },
+              {
+                label: t("office.agent.own", "bot 级"),
+                value: rules.filter(
+                  (rule) =>
+                    rule.scope === "agent" && rule.scope_key === agentId,
+                ).length,
+              },
+            ]}
+          />
+          <Link
+            className={styles.panelLink}
+            to={`/office/agents/${encodeURIComponent(agentId)}`}
+          >
+            {t("office.roster.open", "进入")}
+          </Link>
+        </div>
+      );
+    }
+
+    // a group node — list its children
+    return (
+      <div className={styles.panelSection}>
+        <h3 className={styles.panelSectionTitle}>{selectedNode.name}</h3>
+        <ul className={styles.panelList}>
+          {(selectedNode.children ?? []).map((child) => (
+            <li key={child.id}>
+              <button
+                type="button"
+                className={styles.panelLink}
+                onClick={() => setSelectedId(child.id)}
+              >
+                {child.name}
+                <span className={styles.panelLinkMeta}>{child.meta}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  })();
+
+  const counts = {
+    all: rules.length,
+    pending: rules.filter((rule) => rule.status === "pending").length,
+    abnormal: projections.filter((p) => p.state !== "applied").length,
+  };
 
   return (
     <PageShell.Tabbed
@@ -137,228 +638,201 @@ export default function OfficePage() {
       }
     >
       {tab === "overview" ? (
-        <div className={styles.officeBody}>
-          {/* 实例身份 */}
-          <section className={styles.officeSection}>
-            <h2 className={styles.officeSectionTitle}>
-              {t("office.identity.title", "实例身份")}
-            </h2>
-            <OctopCard className={styles.identityCard}>
-              <OctopCardDesc compact>
-                <div className={styles.identityFacts}>
-                  <span>
-                    <span className={styles.ruleFactLabel}>
-                      {t("office.identity.status", "状态")}
-                    </span>
-                    {health?.ok
-                      ? t("office.identity.ok", "运行中")
-                      : t("office.identity.unknown", "未知")}
-                  </span>
-                  <span>
-                    <span className={styles.ruleFactLabel}>
-                      {t("office.identity.db", "数据库")}
-                    </span>
-                    {health?.db
-                      ? t("office.identity.connected", "已连接")
-                      : t("office.identity.unknown", "未知")}
-                  </span>
-                  <span>
-                    <span className={styles.ruleFactLabel}>
-                      {t("office.identity.users", "用户数")}
-                    </span>
-                    {health?.users_loaded ?? "-"}
-                  </span>
-                  <span>
-                    <span className={styles.ruleFactLabel}>
-                      {t("office.identity.agents", "bot 数")}
-                    </span>
-                    {health?.agents_running ?? "-"}
-                  </span>
-                  <span>
-                    <span className={styles.ruleFactLabel}>
-                      {t("office.identity.channels", "通道")}
-                    </span>
-                    {health?.channels?.length ?? 0}
-                  </span>
-                </div>
-              </OctopCardDesc>
-            </OctopCard>
-          </section>
-
-          {/* 全局规则 */}
-          <section className={styles.officeSection}>
-            <div className={styles.officeSectionHead}>
-              <h2 className={styles.officeSectionTitle}>
-                {t("office.rules.title", "全局规则")}
+        <div className={styles.workbench}>
+          <section className={styles.treePane}>
+            <div className={styles.treeHead}>
+              <h2 className={styles.treeTitle}>
+                {t("office.tree.title", "规则树")}
               </h2>
-              <Select
-                value={scope}
-                onChange={setScope}
-                options={SCOPE_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label:
-                    option.value === ""
-                      ? t("office.rules.allScopes", "全部层级")
-                      : scopeLabel(option.value, t),
-                }))}
-                className={styles.officeScopeSelect}
-                aria-label={t("office.rules.scopeFilter", "层级筛选")}
+              <Input
+                size="small"
+                allowClear
+                value={query}
+                placeholder={t("office.tree.search", "搜索文件 / 规则")}
+                aria-label={t("office.tree.search", "搜索文件 / 规则")}
+                onChange={(event) => setQuery(event.target.value)}
               />
             </div>
-            {loading && rules.length === 0 ? (
-              <Skeleton active />
-            ) : visibleRules.length === 0 ? (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={t("office.rules.empty", "还没有规则")}
+            <div className={styles.treeBody}>
+              <RuleTree
+                nodes={tree}
+                selectedId={selectedId}
+                onSelect={(id) => {
+                  setSelectedId(id);
+                  setPanelTab("content");
+                }}
+                query={query}
+                ariaLabel={t("office.tree.title", "规则树")}
               />
-            ) : (
-              <div className={styles.ruleList}>
-                {visibleRules.map((rule) => (
-                  <RuleCard
-                    key={rule.rule_id}
-                    rule={rule}
-                    projections={projectionsByRule.get(rule.rule_id) ?? []}
-                  />
-                ))}
+            </div>
+            <div className={styles.treeFoot}>
+              {t(
+                "office.tree.counts",
+                "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
+                {
+                  n: counts.all,
+                  p: counts.pending,
+                  a: counts.abnormal,
+                },
+              )}
+            </div>
+          </section>
+
+          <section className={styles.panelPane}>
+            <div className={styles.panelHead}>
+              <div className={styles.panelTabs}>
+                <button
+                  type="button"
+                  className={
+                    panelTab === "content"
+                      ? `${styles.panelTab} ${styles.panelTabOn}`
+                      : styles.panelTab
+                  }
+                  aria-pressed={panelTab === "content"}
+                  onClick={() => setPanelTab("content")}
+                >
+                  {t("office.panel.content", "内容")}
+                </button>
+                <button
+                  type="button"
+                  className={
+                    panelTab === "ledger"
+                      ? `${styles.panelTab} ${styles.panelTabOn}`
+                      : styles.panelTab
+                  }
+                  aria-pressed={panelTab === "ledger"}
+                  onClick={() => setPanelTab("ledger")}
+                >
+                  {t("office.panel.ledger", "投影台账")}
+                </button>
               </div>
-            )}
-          </section>
-
-          {/* 全局 skills */}
-          <section className={styles.officeSection}>
-            <h2 className={styles.officeSectionTitle}>
-              {t("office.skills.title", "全局 skills")}
-            </h2>
-            {loading && packages.length === 0 ? (
-              <Skeleton active />
-            ) : packages.length === 0 ? (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={t("office.skills.empty", "还没有全局 skill 包")}
-              />
-            ) : (
-              <OctopCardGrid className={styles.officeGrid}>
-                {packages.map((pkg) => {
-                  const mounted = mountCounts.get(pkg.id) ?? 0;
-                  return (
-                    <OctopCard key={pkg.id}>
-                      <OctopCardHeader centered>
-                        <OctopCardTitleBlock>
-                          <OctopCardNameRow>
-                            <OctopCardName>{pkg.name}</OctopCardName>
-                            {pkg.shared ? (
-                              <Tag color="blue">
-                                {t("office.assets.shared", "共享")}
-                              </Tag>
-                            ) : null}
-                          </OctopCardNameRow>
-                        </OctopCardTitleBlock>
-                      </OctopCardHeader>
-                      <OctopCardDesc compact>
-                        <div className={styles.identityFacts}>
-                          <span>
-                            <span className={styles.ruleFactLabel}>
-                              {t("office.skills.count", "skill 数")}
-                            </span>
-                            {pkg.skill_count}
-                          </span>
-                          <span>
-                            <span className={styles.ruleFactLabel}>
-                              {t("office.skills.mountStatus", "挂载状态")}
-                            </span>
-                            {mounted > 0
-                              ? t(
-                                  "office.skills.mounted",
-                                  "已挂载 {{n}} 个 bot",
-                                  { n: mounted },
-                                )
-                              : t("office.skills.unmounted", "未挂载")}
-                          </span>
-                        </div>
-                      </OctopCardDesc>
-                    </OctopCard>
-                  );
-                })}
-              </OctopCardGrid>
-            )}
-          </section>
-
-          {/* 共享资产 */}
-          <section className={styles.officeSection}>
-            <h2 className={styles.officeSectionTitle}>
-              {t("office.assets.title", "共享资产")}
-            </h2>
-            {sharedPackages.length === 0 && sharedAgents.length === 0 ? (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={t("office.assets.empty", "还没有共享资产")}
-              />
-            ) : (
-              <div className={styles.officeAssetList}>
-                {sharedPackages.map((pkg) => (
-                  <Tag key={`pkg-${pkg.id}`} color="blue">
-                    {pkg.name}
-                  </Tag>
-                ))}
-                {sharedAgents.map((agent) => (
-                  <Tag key={`agent-${agent.agent_id}`} color="cyan">
-                    {agent.name}
-                  </Tag>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* bot 名册 */}
-          <section className={styles.officeSection}>
-            <h2 className={styles.officeSectionTitle}>
-              {t("office.roster.title", "bot 名册")}
-            </h2>
-            {agents.length === 0 ? (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={t("office.roster.empty", "还没有 bot")}
-              />
-            ) : (
-              <OctopCardGrid className={styles.officeGrid}>
-                {agents.map((agent) => {
-                  const rootDir = agentRootDir(agent);
-                  return (
-                    <OctopCard key={agent.agent_id}>
-                      <OctopCardHeader centered>
-                        <OctopCardTitleBlock>
-                          <OctopCardNameRow>
-                            <OctopCardName>{agent.name}</OctopCardName>
-                            <Link
-                              className={styles.officeAgentLink}
-                              to={`/office/agents/${encodeURIComponent(agent.agent_id)}`}
-                            >
-                              {t("office.roster.open", "进入")}
-                            </Link>
-                          </OctopCardNameRow>
-                        </OctopCardTitleBlock>
-                      </OctopCardHeader>
-                      <OctopCardDesc compact>
-                        <div className={styles.identityFacts}>
-                          <span>
-                            <span className={styles.ruleFactLabel}>
-                              {t("office.roster.workspace", "办公工作区")}
-                            </span>
-                            {rootDir ?? t("office.roster.workspaceUnknown", "未绑定工作区")}
-                          </span>
-                        </div>
-                      </OctopCardDesc>
-                    </OctopCard>
-                  );
-                })}
-              </OctopCardGrid>
-            )}
+              <Button size="small" onClick={() => setCreating(true)}>
+                {t("office.rule.create", "新建规范")}
+              </Button>
+            </div>
+            <div className={styles.panelCrumb}>
+              {trail.map((node, index) => (
+                <span key={node.id}>
+                  {index > 0 ? (
+                    <span className={styles.panelCrumbSep}> / </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={styles.panelCrumbLink}
+                    onClick={() => setSelectedId(node.id)}
+                  >
+                    {node.name}
+                  </button>
+                </span>
+              ))}
+            </div>
+            {ruleActions}
+            <div className={styles.panelBody}>{panelBody}</div>
           </section>
         </div>
       ) : (
         <PendingPanel agents={agents} onReviewed={() => void load()} />
       )}
+
+      <Modal
+        title={t("office.rule.editTitle", "编辑规范正文")}
+        open={!!editing}
+        okText={t("office.rule.saveDraft", "保存为草稿")}
+        cancelText={t("common.cancel", "取消")}
+        confirmLoading={busy}
+        onCancel={() => setEditing(null)}
+        onOk={() => void saveEdit()}
+      >
+        <p className={styles.modalHint}>
+          {t(
+            "office.rule.editHint",
+            "改正文 = 版本 +1 并回到「草稿」，要走提交待审才生效。",
+          )}
+        </p>
+        <Input.TextArea
+          rows={12}
+          value={editText}
+          onChange={(event) => setEditText(event.target.value)}
+          aria-label={t("office.rule.editTitle", "编辑规范正文")}
+        />
+      </Modal>
+
+      <Modal
+        title={t("office.rule.createTitle", "新建规范（草稿）")}
+        open={creating}
+        okText={t("office.rule.create", "新建规范")}
+        cancelText={t("common.cancel", "取消")}
+        confirmLoading={busy}
+        okButtonProps={{
+          disabled: !createTitle.trim() || !createContent.trim(),
+        }}
+        onCancel={() => setCreating(false)}
+        onOk={() => void createRule()}
+      >
+        <div className={styles.modalGrid}>
+          <label className={styles.modalField}>
+            <span>{t("office.rule.scope", "层级")}</span>
+            <Select
+              value={createScope}
+              onChange={(value) => setCreateScope(value)}
+              options={SCOPE_OPTIONS.map((option) => ({
+                value: option.value,
+                label: scopeLabel(option.value, t),
+              }))}
+            />
+          </label>
+          <label className={styles.modalField}>
+            <span>{t("office.rule.scopeKey", "作用域定位")}</span>
+            <Input
+              value={createScopeKey}
+              onChange={(event) => setCreateScopeKey(event.target.value)}
+              placeholder={t(
+                "office.rule.scopeKeyPlaceholder",
+                "例如 workspaces/alpha",
+              )}
+            />
+          </label>
+          <label className={styles.modalFieldWide}>
+            <span>{t("office.rule.titleLabel", "标题")}</span>
+            <Input
+              value={createTitle}
+              onChange={(event) => setCreateTitle(event.target.value)}
+            />
+          </label>
+          <label className={styles.modalFieldWide}>
+            <span>{t("office.pending.contentTitle", "规范全文")}</span>
+            <Input.TextArea
+              rows={8}
+              value={createContent}
+              onChange={(event) => setCreateContent(event.target.value)}
+            />
+          </label>
+        </div>
+      </Modal>
+
+      <Modal
+        title={t("office.pending.rejectTitle", "驳回这条规范")}
+        open={!!rejectTarget}
+        okText={t("office.pending.confirmReject", "确认驳回")}
+        cancelText={t("common.cancel", "取消")}
+        confirmLoading={busy}
+        okButtonProps={{ danger: true }}
+        onCancel={() => setRejectTarget(null)}
+        onOk={() => void rejectRule()}
+      >
+        <p>
+          {t(
+            "office.pending.rejectHint",
+            "驳回后规范回到草稿状态，请写明原因。",
+          )}
+        </p>
+        <Input.TextArea
+          rows={3}
+          value={rejectReason}
+          onChange={(event) => setRejectReason(event.target.value)}
+          placeholder={t("office.pending.rejectReason", "驳回原因")}
+        />
+      </Modal>
     </PageShell.Tabbed>
   );
 }

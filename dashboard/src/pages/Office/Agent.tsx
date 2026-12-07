@@ -5,6 +5,10 @@
  * skills, its sub-agent tree, its working experience (trajectory + memory +
  * file changes) and what it is working on (projects + turns).
  *
+ * The page uses the same shape as the office page: a file tree on the left
+ * (rules › persona › skills › sub-agents › experience) and the content of the
+ * selected node on the right.
+ *
  * API (all via request() which already prefixes /api):
  *   GET /agents                            → bot record (via AgentContext)
  *   GET /agents/{id}/workspace/file        → SOUL.md / IDENTITY.md
@@ -16,26 +20,28 @@
  *   GET /agents/{id}/memory/stats/counts   → memory counters
  *   GET /agents/{id}/git/status            → file changes
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
-import { Drawer, Empty, Skeleton, Tag } from "antd";
+import { Drawer, Input } from "antd";
 import PageShell from "../../layouts/PageShell";
-import {
-  OctopCard,
-  OctopCardDesc,
-  OctopCardGrid,
-  OctopCardHeader,
-  OctopCardName,
-  OctopCardNameRow,
-  OctopCardTitleBlock,
-} from "../../components/OctopCard/OctopCard";
+import { EmptyState } from "../../components/EmptyState";
+import { ListSkeleton } from "../../components/Skeleton";
 import { request } from "../../api/request";
 import { workspaceApi } from "../../api/modules/workspace";
 import { gitApi, type GitStatus } from "../../api/modules/git";
-import { memoryDashboardApi, type StatsCounts } from "../../api/modules/memoryDashboard";
-import { octopThreadsApi, type OctopThread } from "../../api/modules/octopThreads";
-import { trajectoryApi, type TrajectoryEvent } from "../../api/modules/trajectory";
+import {
+  memoryDashboardApi,
+  type StatsCounts,
+} from "../../api/modules/memoryDashboard";
+import {
+  octopThreadsApi,
+  type OctopThread,
+} from "../../api/modules/octopThreads";
+import {
+  trajectoryApi,
+  type TrajectoryEvent,
+} from "../../api/modules/trajectory";
 import {
   getSubagentCatalogItem,
   listAgentSubagents,
@@ -49,7 +55,16 @@ import type {
 } from "../../api/types/officeRules";
 import { useAgent } from "../../context/AgentContext";
 import RuleCard from "./components/RuleCard";
+import RuleBody from "./components/RuleBody";
+import RuleTree from "./components/RuleTree";
+import FactGrid from "./components/FactGrid";
 import { agentRootDir } from "./components/effectiveBaseline";
+import {
+  buildAgentTree,
+  findNode,
+  groupProjections,
+  nodePath,
+} from "./components/officeTree";
 import styles from "./index.module.less";
 
 interface SkillSummary {
@@ -61,7 +76,7 @@ interface SkillSummary {
 }
 
 export default function OfficeAgentPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { agentId = "" } = useParams<{ agentId: string }>();
   const { agents } = useAgent();
 
@@ -69,9 +84,8 @@ export default function OfficeAgentPage() {
   const [identity, setIdentity] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [subagents, setSubagents] = useState<AgentSubagentSummary[]>([]);
-  const [subagentDetail, setSubagentDetail] = useState<SubagentCatalogDetail | null>(
-    null,
-  );
+  const [subagentDetail, setSubagentDetail] =
+    useState<SubagentCatalogDetail | null>(null);
   const [threads, setThreads] = useState<OctopThread[]>([]);
   const [events, setEvents] = useState<TrajectoryEvent[]>([]);
   const [memory, setMemory] = useState<StatsCounts | null>(null);
@@ -79,6 +93,11 @@ export default function OfficeAgentPage() {
   const [rules, setRules] = useState<OfficeRuleSpec[]>([]);
   const [projections, setProjections] = useState<OfficeRuleProjection[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState<string>("agent");
+  const [query, setQuery] = useState("");
+
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const agent = useMemo(
     () => agents.find((item) => item.agent_id === agentId) ?? null,
@@ -97,18 +116,25 @@ export default function OfficeAgentPage() {
       }
     };
     try {
-      const [soulText, identityText, skillList, subagentList, threadList, counts, status] =
-        await Promise.all([
-          readFile("SOUL.md"),
-          readFile("IDENTITY.md"),
-          request<SkillSummary[]>(`/agents/${encodeURIComponent(agentId)}/skills`).catch(
-            () => [] as SkillSummary[],
-          ),
-          listAgentSubagents(agentId).catch(() => [] as AgentSubagentSummary[]),
-          octopThreadsApi.list(agentId, 20).catch(() => [] as OctopThread[]),
-          memoryDashboardApi.statsCounts(agentId).catch(() => null),
-          gitApi.status(agentId).catch(() => null),
-        ]);
+      const [
+        soulText,
+        identityText,
+        skillList,
+        subagentList,
+        threadList,
+        counts,
+        status,
+      ] = await Promise.all([
+        readFile("SOUL.md"),
+        readFile("IDENTITY.md"),
+        request<SkillSummary[]>(
+          `/agents/${encodeURIComponent(agentId)}/skills`,
+        ).catch(() => [] as SkillSummary[]),
+        listAgentSubagents(agentId).catch(() => [] as AgentSubagentSummary[]),
+        octopThreadsApi.list(agentId, 20).catch(() => [] as OctopThread[]),
+        memoryDashboardApi.statsCounts(agentId).catch(() => null),
+        gitApi.status(agentId).catch(() => null),
+      ]);
       setSoul(soulText);
       setIdentity(identityText);
       setSkills(skillList);
@@ -152,11 +178,298 @@ export default function OfficeAgentPage() {
 
   const openSubagent = useCallback(
     async (slug: string) => {
-      const detail = await getSubagentCatalogItem(slug, agentId).catch(() => null);
+      const detail = await getSubagentCatalogItem(slug, agentId).catch(
+        () => null,
+      );
       setSubagentDetail(detail);
     },
     [agentId],
   );
+
+  const projectionsByRule = useMemo(
+    () => groupProjections(projections),
+    [projections],
+  );
+
+  const tree = useMemo(
+    () =>
+      buildAgentTree({
+        t: tRef.current,
+        agentName: agent?.name ?? agentId,
+        rules,
+        projections,
+        skills,
+        subagents: subagents.map((sub) => ({ slug: sub.slug, name: sub.name })),
+        hasSoul: !!soul,
+        hasIdentity: !!identity,
+        eventCount: events.length,
+        memoryCount: memory
+          ? memory.atoms + memory.entities + memory.episodes
+          : 0,
+        changeCount: git?.files?.length ?? 0,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      agent?.name,
+      agentId,
+      rules,
+      projections,
+      skills,
+      subagents,
+      soul,
+      identity,
+      events,
+      memory,
+      git,
+      i18n.language,
+    ],
+  );
+
+  const selectedNode = useMemo(
+    () => findNode(tree, selectedId),
+    [tree, selectedId],
+  );
+  const trail = useMemo(() => nodePath(tree, selectedId), [tree, selectedId]);
+
+  const panelBody = (() => {
+    if (loading && rules.length === 0) return <ListSkeleton rows={4} />;
+    if (!selectedNode) {
+      return (
+        <EmptyState
+          variant="mascot"
+          description={t("office.panel.selectNode", "在左侧树里选一个节点")}
+        />
+      );
+    }
+    const id = selectedNode.id;
+    if (id.startsWith("rule:")) {
+      const ruleId = id.slice("rule:".length);
+      const rule = rules.find((item) => item.rule_id === ruleId);
+      if (!rule) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.agent.noRules", "没有适用规则")}
+          />
+        );
+      }
+      return (
+        <RuleCard
+          rule={rule}
+          projections={projectionsByRule.get(rule.rule_id) ?? []}
+        />
+      );
+    }
+    if (id === "file:SOUL.md") {
+      return soul ? (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.agent.soul", "SOUL")}
+          </h3>
+          <RuleBody
+            content={soul}
+            expandLabel={t("office.rule.expandBody", "展开全文")}
+            collapseLabel={t("office.rule.collapseBody", "收起正文")}
+          />
+        </div>
+      ) : (
+        <EmptyState
+          variant="mascot"
+          description={t("office.agent.noSoul", "没有读到 SOUL.md")}
+        />
+      );
+    }
+    if (id === "file:IDENTITY.md") {
+      return identity ? (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.agent.identity", "One job / Anti-jobs")}
+          </h3>
+          <RuleBody
+            content={identity}
+            expandLabel={t("office.rule.expandBody", "展开全文")}
+            collapseLabel={t("office.rule.collapseBody", "收起正文")}
+          />
+        </div>
+      ) : (
+        <EmptyState
+          variant="mascot"
+          description={t("office.agent.noIdentity", "没有读到 IDENTITY.md")}
+        />
+      );
+    }
+    if (id.startsWith("skill:")) {
+      const key = id.slice("skill:".length);
+      const skill = skills.find((item) => (item.slug ?? item.name) === key);
+      if (!skill) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.agent.noSkills", "还没有 skills")}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>{skill.name}</h3>
+          <FactGrid
+            items={[
+              { label: "slug", value: skill.slug ?? "-" },
+              {
+                label: t("office.agent.sourceLayer", "来源层"),
+                value: t("office.agent.own", "bot 级"),
+              },
+              {
+                label: t("office.agent.description", "说明"),
+                value: skill.description ?? "-",
+              },
+            ]}
+          />
+        </div>
+      );
+    }
+    if (id.startsWith("sub:")) {
+      const slug = id.slice("sub:".length);
+      const sub = subagents.find((item) => item.slug === slug);
+      if (!sub) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.agent.noSubagents", "还没有子智能体")}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>{sub.name}</h3>
+          <FactGrid items={[{ label: "slug", value: sub.slug }]} />
+          {sub.description ? (
+            <p className={styles.subagentDesc}>{sub.description}</p>
+          ) : null}
+          <button
+            type="button"
+            className={styles.panelLink}
+            onClick={() => void openSubagent(sub.slug)}
+          >
+            {t("office.agent.drillDown", "下钻")}
+          </button>
+        </div>
+      );
+    }
+    if (id === "exp:trajectory") {
+      if (events.length === 0) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.agent.noData", "暂无数据")}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.agent.trajectory", "轨迹")}
+          </h3>
+          <ul className={styles.experienceList}>
+            {events.slice(-5).map((event) => (
+              <li key={event.event_id}>{event.summary || event.kind}</li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
+    if (id === "exp:memory") {
+      if (!memory) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.agent.noData", "暂无数据")}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.agent.memory", "记忆")}
+          </h3>
+          <FactGrid
+            items={[
+              { label: "atoms", value: memory.atoms },
+              { label: "entities", value: memory.entities },
+              { label: "episodes", value: memory.episodes },
+            ]}
+          />
+        </div>
+      );
+    }
+    if (id === "exp:changes") {
+      const files = git?.files ?? [];
+      if (files.length === 0) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t("office.agent.noChanges", "没有改动")}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.agent.changes", "文件改动")}
+          </h3>
+          <ul className={styles.experienceList}>
+            {files.slice(0, 8).map((file) => (
+              <li key={file.path}>{file.path}</li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
+    // the bot root
+    return (
+      <div className={styles.panelSection}>
+        <h3 className={styles.panelSectionTitle}>
+          {agent?.name ?? t("office.agent.title", "bot")}
+        </h3>
+        <FactGrid
+          items={[
+            {
+              label: t("office.agent.workspace", "办公工作区"),
+              value:
+                agentRootDir(agent ?? agents[0]) ??
+                t("office.roster.workspaceUnknown", "未绑定工作区"),
+            },
+            {
+              label: t("office.agent.threads", "回合"),
+              value: threads.length,
+            },
+            {
+              label: t("office.agent.events", "事件数"),
+              value: events.length,
+            },
+            {
+              label: t("office.agent.skills", "自己的 skills"),
+              value: skills.length,
+            },
+          ]}
+        />
+        {threads.length > 0 ? (
+          <>
+            <h3 className={styles.panelSectionTitle}>
+              {t("office.agent.work", "工作内容")}
+            </h3>
+            <ul className={styles.experienceList}>
+              {threads.slice(0, 10).map((thread) => (
+                <li key={thread.thread_id}>
+                  {thread.title ?? thread.thread_id}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </div>
+    );
+  })();
 
   return (
     <PageShell
@@ -168,277 +481,61 @@ export default function OfficeAgentPage() {
         </Link>
       }
     >
-      <div className={styles.officeBody}>
-        {loading ? <Skeleton active /> : null}
-
-        {/* 人格与职责 */}
-        <section className={styles.officeSection}>
-          <h2 className={styles.officeSectionTitle}>
-            {t("office.agent.rules", "适用规则")}
-          </h2>
-          {rules.length === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={t("office.agent.noRules", "没有适用规则")}
+      <div className={styles.workbench}>
+        <section className={styles.treePane}>
+          <div className={styles.treeHead}>
+            <h2 className={styles.treeTitle}>
+              {t("office.tree.title", "规则树")}
+            </h2>
+            <Input
+              size="small"
+              allowClear
+              value={query}
+              placeholder={t("office.tree.search", "搜索文件 / 规则")}
+              aria-label={t("office.tree.search", "搜索文件 / 规则")}
+              onChange={(event) => setQuery(event.target.value)}
             />
-          ) : (
-            <div className={styles.ruleList}>
-              {rules.map((rule) => (
-                <RuleCard
-                  key={rule.rule_id}
-                  rule={rule}
-                  projections={
-                    projections.filter((p) => p.rule_id === rule.rule_id)
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* 人格与职责 */}
-        <section className={styles.officeSection}>
-          <h2 className={styles.officeSectionTitle}>
-            {t("office.agent.persona", "人格与职责")}
-          </h2>
-          <div className={styles.officeTwoColumns}>
-            <OctopCard className={styles.projectCard}>
-              <OctopCardHeader centered>
-                <OctopCardTitleBlock>
-                  <OctopCardNameRow>
-                    <OctopCardName>{t("office.agent.soul", "SOUL")}</OctopCardName>
-                  </OctopCardNameRow>
-                </OctopCardTitleBlock>
-              </OctopCardHeader>
-              <OctopCardDesc compact>
-                <span className={styles.ruleFactLabel}>
-                  {t("office.agent.sourceFile", "来源文件")} SOUL.md
-                </span>
-              </OctopCardDesc>
-              {soul ? (
-                <pre className={styles.ruleContent}>{soul}</pre>
-              ) : (
-                <p className={styles.projectMissing}>
-                  {t("office.agent.noSoul", "没有读到 SOUL.md")}
-                </p>
-              )}
-            </OctopCard>
-            <OctopCard className={styles.projectCard}>
-              <OctopCardHeader centered>
-                <OctopCardTitleBlock>
-                  <OctopCardNameRow>
-                    <OctopCardName>
-                      {t("office.agent.identity", "One job / Anti-jobs")}
-                    </OctopCardName>
-                  </OctopCardNameRow>
-                </OctopCardTitleBlock>
-              </OctopCardHeader>
-              <OctopCardDesc compact>
-                <span className={styles.ruleFactLabel}>
-                  {t("office.agent.sourceFile", "来源文件")} IDENTITY.md
-                </span>
-              </OctopCardDesc>
-              {identity ? (
-                <pre className={styles.ruleContent}>{identity}</pre>
-              ) : (
-                <p className={styles.projectMissing}>
-                  {t("office.agent.noIdentity", "没有读到 IDENTITY.md")}
-                </p>
-              )}
-            </OctopCard>
+          </div>
+          <div className={styles.treeBody}>
+            <RuleTree
+              nodes={tree}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              query={query}
+              ariaLabel={t("office.tree.title", "规则树")}
+            />
+          </div>
+          <div className={styles.treeFoot}>
+            {t(
+              "office.tree.counts",
+              "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
+              {
+                n: rules.length,
+                p: rules.filter((rule) => rule.status === "pending").length,
+                a: projections.filter((p) => p.state !== "applied").length,
+              },
+            )}
           </div>
         </section>
 
-        {/* 自己的 skills */}
-        <section className={styles.officeSection}>
-          <h2 className={styles.officeSectionTitle}>
-            {t("office.agent.skills", "自己的 skills")}
-          </h2>
-          {skills.length === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={t("office.agent.noSkills", "还没有 skills")}
-            />
-          ) : (
-            <OctopCardGrid className={styles.officeGrid}>
-              {skills.map((skill) => (
-                <OctopCard key={skill.slug ?? skill.name}>
-                  <OctopCardHeader centered>
-                    <OctopCardTitleBlock>
-                      <OctopCardNameRow>
-                        <OctopCardName>{skill.name}</OctopCardName>
-                      </OctopCardNameRow>
-                    </OctopCardTitleBlock>
-                  </OctopCardHeader>
-                  <OctopCardDesc compact>
-                    <span className={styles.ruleFactLabel}>
-                      {t("office.agent.sourceLayer", "来源层")} {t("office.agent.own", "bot 级")}
-                    </span>
-                    {skill.description ? ` · ${skill.description}` : ""}
-                  </OctopCardDesc>
-                </OctopCard>
-              ))}
-            </OctopCardGrid>
-          )}
-        </section>
-
-        {/* 代理 Agent 树 */}
-        <section className={styles.officeSection}>
-          <h2 className={styles.officeSectionTitle}>
-            {t("office.agent.subagents", "代理 Agent 树")}
-          </h2>
-          {subagents.length === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={t("office.agent.noSubagents", "还没有子智能体")}
-            />
-          ) : (
-            <ul className={styles.subagentTree}>
-              {subagents.map((sub) => (
-                <li key={sub.slug} className={styles.subagentNode}>
-                  <button
-                    type="button"
-                    className={styles.subagentButton}
-                    onClick={() => void openSubagent(sub.slug)}
-                  >
-                    <span className={styles.pendingTitle}>{sub.name}</span>
-                    <span className={styles.pendingMeta}>
-                      <Tag color="default">{sub.slug}</Tag>
-                    </span>
-                  </button>
-                  {sub.description ? (
-                    <span className={styles.subagentDesc}>{sub.description}</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        {/* 工作经验 */}
-        <section className={styles.officeSection}>
-          <h2 className={styles.officeSectionTitle}>
-            {t("office.agent.experience", "工作经验")}
-          </h2>
-          <div className={styles.officeThreeColumns}>
-            <OctopCard className={styles.projectCard}>
-              <OctopCardHeader centered>
-                <OctopCardTitleBlock>
-                  <OctopCardNameRow>
-                    <OctopCardName>{t("office.agent.trajectory", "轨迹")}</OctopCardName>
-                  </OctopCardNameRow>
-                </OctopCardTitleBlock>
-              </OctopCardHeader>
-              <OctopCardDesc compact>
-                <span className={styles.ruleFactLabel}>
-                  {t("office.agent.events", "事件数")} {events.length}
-                </span>
-                {events.length > 0 ? (
-                  <ul className={styles.experienceList}>
-                    {events.slice(-5).map((event) => (
-                      <li key={event.event_id}>{event.summary || event.kind}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <span className={styles.projectMissing}>
-                    {t("office.agent.noData", "暂无数据")}
-                  </span>
-                )}
-              </OctopCardDesc>
-            </OctopCard>
-            <OctopCard className={styles.projectCard}>
-              <OctopCardHeader centered>
-                <OctopCardTitleBlock>
-                  <OctopCardNameRow>
-                    <OctopCardName>{t("office.agent.memory", "记忆")}</OctopCardName>
-                  </OctopCardNameRow>
-                </OctopCardTitleBlock>
-              </OctopCardHeader>
-              <OctopCardDesc compact>
-                {memory ? (
-                  <div className={styles.identityFacts}>
-                    <span>
-                      <span className={styles.ruleFactLabel}>atoms</span>
-                      {memory.atoms}
-                    </span>
-                    <span>
-                      <span className={styles.ruleFactLabel}>entities</span>
-                      {memory.entities}
-                    </span>
-                    <span>
-                      <span className={styles.ruleFactLabel}>episodes</span>
-                      {memory.episodes}
-                    </span>
-                  </div>
-                ) : (
-                  <span className={styles.projectMissing}>
-                    {t("office.agent.noData", "暂无数据")}
-                  </span>
-                )}
-              </OctopCardDesc>
-            </OctopCard>
-            <OctopCard className={styles.projectCard}>
-              <OctopCardHeader centered>
-                <OctopCardTitleBlock>
-                  <OctopCardNameRow>
-                    <OctopCardName>{t("office.agent.changes", "文件改动")}</OctopCardName>
-                  </OctopCardNameRow>
-                </OctopCardTitleBlock>
-              </OctopCardHeader>
-              <OctopCardDesc compact>
-                {git && git.files && git.files.length > 0 ? (
-                  <ul className={styles.experienceList}>
-                    {git.files.slice(0, 8).map((file) => (
-                      <li key={file.path}>{file.path}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <span className={styles.projectMissing}>
-                    {t("office.agent.noChanges", "没有改动")}
-                  </span>
-                )}
-              </OctopCardDesc>
-            </OctopCard>
+        <section className={styles.panelPane}>
+          <div className={styles.panelCrumb}>
+            {trail.map((node, index) => (
+              <span key={node.id}>
+                {index > 0 ? (
+                  <span className={styles.panelCrumbSep}> / </span>
+                ) : null}
+                <button
+                  type="button"
+                  className={styles.panelCrumbLink}
+                  onClick={() => setSelectedId(node.id)}
+                >
+                  {node.name}
+                </button>
+              </span>
+            ))}
           </div>
-        </section>
-
-        {/* 工作内容 */}
-        <section className={styles.officeSection}>
-          <h2 className={styles.officeSectionTitle}>
-            {t("office.agent.work", "工作内容")}
-          </h2>
-          <OctopCard className={styles.projectCard}>
-            <OctopCardDesc compact>
-              <div className={styles.identityFacts}>
-                <span>
-                  <span className={styles.ruleFactLabel}>
-                    {t("office.agent.workspace", "办公工作区")}
-                  </span>
-                  {agentRootDir(agent ?? agents[0]) ??
-                    t("office.roster.workspaceUnknown", "未绑定工作区")}
-                </span>
-                <span>
-                  <span className={styles.ruleFactLabel}>
-                    {t("office.agent.threads", "回合")}
-                  </span>
-                  {threads.length}
-                </span>
-              </div>
-              {threads.length > 0 ? (
-                <ul className={styles.experienceList}>
-                  {threads.slice(0, 10).map((thread) => (
-                    <li key={thread.thread_id}>
-                      {thread.title ?? thread.thread_id}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <span className={styles.projectMissing}>
-                  {t("office.agent.noThreads", "还没有回合")}
-                </span>
-              )}
-            </OctopCardDesc>
-          </OctopCard>
+          <div className={styles.panelBody}>{panelBody}</div>
         </section>
       </div>
 
@@ -449,9 +546,13 @@ export default function OfficeAgentPage() {
         width={640}
       >
         {subagentDetail ? (
-          <pre className={styles.ruleContent}>
-            {subagentDetail.content?.zh ?? subagentDetail.content?.en ?? ""}
-          </pre>
+          <RuleBody
+            content={
+              subagentDetail.content?.zh ?? subagentDetail.content?.en ?? ""
+            }
+            expandLabel={t("office.rule.expandBody", "展开全文")}
+            collapseLabel={t("office.rule.collapseBody", "收起正文")}
+          />
         ) : null}
       </Drawer>
     </PageShell>

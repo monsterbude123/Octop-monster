@@ -8973,6 +8973,31 @@
     "saveHint": "Saving applies immediately to experts set to \"Inherit global\" without affecting experts with custom overrides."
   },
   "office": {
+    "tree": {
+      "title": "Rule tree",
+      "search": "Search files or rules",
+      "rules": "Rules",
+      "workspaces": "Workspaces",
+      "projects": "Projects",
+      "skills": "Skills",
+      "bots": "Bots",
+      "unitRules": "rules",
+      "unitBots": "bots",
+      "unitSkills": "skills",
+      "unitItems": "items",
+      "counts": "Rules {{n}} · pending {{p}} · abnormal targets {{a}}"
+    },
+    "panel": {
+      "content": "Content",
+      "ledger": "Projection ledger",
+      "ledgerEmpty": "Every target is projected",
+      "ledgerTitle": "Projection ledger · problems",
+      "selectNode": "Pick a node in the tree",
+      "directories": "Directory"
+    },
+    "action": {
+      "failed": "The action failed"
+    },
     "tabs": {
       "overview": "Overview",
       "pending": "Pending review"
@@ -9007,7 +9032,9 @@
     "assets": {
       "title": "Shared assets",
       "empty": "No shared assets yet",
-      "shared": "Shared"
+      "shared": "Shared",
+      "yes": "Yes",
+      "no": "No"
     },
     "roster": {
       "title": "Bot roster",
@@ -9026,6 +9053,26 @@
       "author": "Author",
       "scopeKey": "Scope key",
       "noProjection": "Not projected anywhere yet",
+      "targets": "Targets",
+      "targetCount": "{{n}}",
+      "expandBody": "Expand",
+      "collapseBody": "Collapse",
+      "edit": "Edit text",
+      "submit": "Submit for review",
+      "submitOk": "Submitted for review",
+      "reject": "Reject (keeps the text)",
+      "reconcile": "Reconcile targets",
+      "reconcileOk": "Targets reconciled",
+      "editTitle": "Edit the rule text",
+      "saveDraft": "Save as draft",
+      "savedDraft": "Saved as draft",
+      "editHint": "Editing the text bumps the version and sends the rule back to draft; it only takes effect after the review.",
+      "create": "New rule",
+      "createTitle": "New rule (draft)",
+      "created": "Draft created",
+      "scope": "Layer",
+      "scopeKeyPlaceholder": "e.g. workspaces/alpha",
+      "titleLabel": "Title",
       "scope": {
         "office": "Office level",
         "workspace": "Workspace level",
@@ -9045,7 +9092,12 @@
       "failed": "Approved but projection failed",
       "conflict": "Target was edited — needs a human",
       "stale": "Target content drifted",
-      "none": "Not projected"
+      "none": "Not projected",
+      "target": "Target",
+      "state": "State",
+      "reason": "Reason",
+      "expandReason": "Show the reason",
+      "collapseReason": "Hide the reason"
     },
     "pending": {
       "empty": "No rules waiting for review",
@@ -9109,7 +9161,9 @@
       "noThreads": "No turns yet",
       "noData": "No data yet",
       "rules": "Applicable rules",
-      "noRules": "No applicable rules"
+      "noRules": "No applicable rules",
+      "description": "Description",
+      "drillDown": "Open"
     }
   }
 }

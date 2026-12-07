@@ -2,10 +2,14 @@
  * Workspace page — the workspace-directory layer of the office hierarchy.
  *
  * A workspace holds the workspace rules (projected into every project
- * ``AGENTS.md``) and the projects themselves. The backend has no workspace
+ * `AGENTS.md`) and the projects themselves. The backend has no workspace
  * entity yet — the workspace is identified by its directory, which is what
- * ``scope_key`` carries — so the page resolves the workspace through the bots
+ * `scope_key` carries — so the page resolves the workspace through the bots
  * whose workspace root points at it.
+ *
+ * The page uses the same shape as the office page: a file tree on the left
+ * (rules › projects › bots) and the content of the selected node on the
+ * right.
  *
  * API (all via request() which already prefixes /api):
  *   GET /office/rules                    → workspace rules (scope=workspace)
@@ -14,20 +18,13 @@
  *   GET /agents/{id}/workspace/tree      → projects of the workspace directory
  *   GET /agents/{id}/workspace/file      → project AGENTS.md
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
-import { Empty, Skeleton, Tag } from "antd";
+import { Input } from "antd";
 import PageShell from "../../layouts/PageShell";
-import {
-  OctopCard,
-  OctopCardDesc,
-  OctopCardGrid,
-  OctopCardHeader,
-  OctopCardName,
-  OctopCardNameRow,
-  OctopCardTitleBlock,
-} from "../../components/OctopCard/OctopCard";
+import { EmptyState } from "../../components/EmptyState";
+import { ListSkeleton } from "../../components/Skeleton";
 import { officeRulesApi } from "../../api/modules/officeRules";
 import { workspaceApi } from "../../api/modules/workspace";
 import type {
@@ -36,7 +33,16 @@ import type {
 } from "../../api/types/officeRules";
 import { useAgent } from "../../context/AgentContext";
 import RuleCard from "./components/RuleCard";
+import RuleBody from "./components/RuleBody";
+import RuleTree from "./components/RuleTree";
+import FactGrid from "./components/FactGrid";
 import { agentRootDir } from "./components/effectiveBaseline";
+import {
+  buildWorkspaceTree,
+  findNode,
+  groupProjections,
+  nodePath,
+} from "./components/officeTree";
 import { scopeLabel } from "./components/labels";
 import styles from "./index.module.less";
 
@@ -54,7 +60,7 @@ function normalize(value: string): string {
 }
 
 export default function OfficeWorkspacePage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { workspaceId = "" } = useParams<{ workspaceId: string }>();
   const { agents } = useAgent();
 
@@ -62,14 +68,20 @@ export default function OfficeWorkspacePage() {
   const [projections, setProjections] = useState<OfficeRuleProjection[]>([]);
   const [projects, setProjects] = useState<WorkspaceProject[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [query, setQuery] = useState("");
 
   const workspaceKey = decodeURIComponent(workspaceId);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const [allRules, allProjections] = await Promise.all([
-        officeRulesApi.list({ scope: "workspace" }).catch(() => [] as OfficeRuleSpec[]),
+        officeRulesApi
+          .list({ scope: "workspace" })
+          .catch(() => [] as OfficeRuleSpec[]),
         officeRulesApi.projections().catch(() => [] as OfficeRuleProjection[]),
       ]);
       const own = allRules.filter(
@@ -99,15 +111,10 @@ export default function OfficeWorkspacePage() {
     });
   }, [agents, workspaceKey]);
 
-  const projectionsByRule = useMemo(() => {
-    const map = new Map<string, OfficeRuleProjection[]>();
-    for (const projection of projections) {
-      const list = map.get(projection.rule_id) ?? [];
-      list.push(projection);
-      map.set(projection.rule_id, list);
-    }
-    return map;
-  }, [projections]);
+  const projectionsByRule = useMemo(
+    () => groupProjections(projections),
+    [projections],
+  );
 
   /** Read the projects (directories) of the workspace and their AGENTS.md. */
   useEffect(() => {
@@ -119,11 +126,15 @@ export default function OfficeWorkspacePage() {
     let cancelled = false;
     void (async () => {
       try {
-        const entries = await workspaceApi.getAgentWorkspaceTree(host.agent_id, "/");
+        const entries = await workspaceApi.getAgentWorkspaceTree(
+          host.agent_id,
+          "/",
+        );
         const dirs = entries.filter((entry) => entry.is_dir);
         const loaded: WorkspaceProject[] = [];
         for (const dir of dirs) {
-          const name = dir.path.replace(/\/+$/, "").split("/").pop() ?? dir.path;
+          const name =
+            dir.path.replace(/\/+$/, "").split("/").pop() ?? dir.path;
           let agentsMd: string | null = null;
           let error: string | undefined;
           try {
@@ -136,9 +147,7 @@ export default function OfficeWorkspacePage() {
             error = (e as Error).message;
           }
           const projectedRuleIds = rules
-            .filter((rule) =>
-              (agentsMd ?? "").includes(`rule=${rule.rule_id}`),
-            )
+            .filter((rule) => (agentsMd ?? "").includes(`rule=${rule.rule_id}`))
             .map((rule) => rule.rule_id);
           loaded.push({
             name,
@@ -158,155 +167,282 @@ export default function OfficeWorkspacePage() {
     };
   }, [workspaceAgents, rules]);
 
+  const tree = useMemo(
+    () =>
+      buildWorkspaceTree({
+        t: tRef.current,
+        workspaceKey,
+        rules,
+        projections,
+        projects: projects.map((project) => ({
+          name: project.name,
+          path: project.path,
+          ruleCount: project.projectedRuleIds.length,
+        })),
+        agents: workspaceAgents,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      workspaceKey,
+      rules,
+      projections,
+      projects,
+      workspaceAgents,
+      i18n.language,
+    ],
+  );
+
+  const selectedIdResolved = selectedId || tree[0]?.id || "";
+  const selectedNode = useMemo(
+    () => findNode(tree, selectedIdResolved),
+    [tree, selectedIdResolved],
+  );
+  const trail = useMemo(
+    () => nodePath(tree, selectedIdResolved),
+    [tree, selectedIdResolved],
+  );
+
+  const panelBody = (() => {
+    if (loading && rules.length === 0) return <ListSkeleton rows={4} />;
+    if (!selectedNode) {
+      return (
+        <EmptyState
+          variant="mascot"
+          description={t("office.panel.selectNode", "在左侧树里选一个节点")}
+        />
+      );
+    }
+    const id = selectedNode.id;
+    if (id.startsWith("rule:")) {
+      const ruleId = id.slice("rule:".length);
+      const rule = rules.find((item) => item.rule_id === ruleId);
+      if (!rule) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t(
+              "office.workspace.rulesEmpty",
+              "这个工作区还没有规则",
+            )}
+          />
+        );
+      }
+      return (
+        <RuleCard
+          rule={rule}
+          projections={projectionsByRule.get(rule.rule_id) ?? []}
+        />
+      );
+    }
+    if (id.startsWith("proj:")) {
+      const path = id.slice("proj:".length);
+      const project = projects.find((item) => item.path === path);
+      if (!project) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t(
+              "office.workspace.projectsEmpty",
+              "工作区目录下没有项目",
+            )}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>{project.name}</h3>
+          <FactGrid
+            items={[
+              {
+                label: t("office.workspace.projectRules", "已投影的工作区规则"),
+                value:
+                  project.projectedRuleIds.length === 0
+                    ? t("office.projection.none", "未投影")
+                    : project.projectedRuleIds
+                        .map(
+                          (ruleId) =>
+                            rules.find((rule) => rule.rule_id === ruleId)
+                              ?.title ?? ruleId,
+                        )
+                        .join(" · "),
+              },
+              {
+                label: t("office.rule.sourceFile", "来源文件"),
+                value: `${project.path}/AGENTS.md`,
+              },
+            ]}
+          />
+          {project.agentsMd ? (
+            <RuleBody
+              content={project.agentsMd}
+              expandLabel={t("office.rule.expandBody", "展开全文")}
+              collapseLabel={t("office.rule.collapseBody", "收起正文")}
+            />
+          ) : (
+            <p className={styles.projectMissing}>
+              {t("office.workspace.agentsMdMissing", "没有 AGENTS.md")}
+              {project.error ? ` · ${project.error}` : ""}
+            </p>
+          )}
+        </div>
+      );
+    }
+    if (id.startsWith("bot:")) {
+      const agentId = id.slice("bot:".length);
+      const agent = workspaceAgents.find((item) => item.agent_id === agentId);
+      if (!agent) {
+        return (
+          <EmptyState
+            variant="mascot"
+            description={t(
+              "office.workspace.botsEmpty",
+              "没有 bot 绑定到该工作区",
+            )}
+          />
+        );
+      }
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>{agent.name}</h3>
+          <FactGrid
+            items={[
+              {
+                label: t("office.roster.workspace", "办公工作区"),
+                value:
+                  agentRootDir(agent) ??
+                  t("office.roster.workspaceUnknown", "未绑定工作区"),
+              },
+            ]}
+          />
+          <Link
+            className={styles.panelLink}
+            to={`/office/agents/${encodeURIComponent(agentId)}`}
+          >
+            {t("office.roster.open", "进入")}
+          </Link>
+        </div>
+      );
+    }
+    if (id.startsWith("scope:")) {
+      return (
+        <div className={styles.panelSection}>
+          <h3 className={styles.panelSectionTitle}>{selectedNode.name}</h3>
+          <ul className={styles.panelList}>
+            {(selectedNode.children ?? []).map((child) => (
+              <li key={child.id}>
+                <button
+                  type="button"
+                  className={styles.panelLink}
+                  onClick={() => setSelectedId(child.id)}
+                >
+                  {child.name}
+                  <span className={styles.panelLinkMeta}>{child.meta}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+    }
+    // the workspace root
+    return (
+      <div className={styles.panelSection}>
+        <h3 className={styles.panelSectionTitle}>{workspaceKey}</h3>
+        <FactGrid
+          items={[
+            {
+              label: t("office.rule.sourceLayer", "来源层"),
+              value: scopeLabel("workspace", t),
+            },
+            {
+              label: t("office.workspace.rules", "工作区规则"),
+              value: rules.length,
+            },
+            {
+              label: t("office.tree.projects", "项目"),
+              value: projects.length,
+            },
+            {
+              label: t("office.tree.bots", "bot"),
+              value: workspaceAgents.length,
+            },
+          ]}
+        />
+        <p className={styles.officeHint}>
+          {t(
+            "office.workspace.projectionHint",
+            "工作区级规则会带来源标记合段进各项目 AGENTS.md；项目级规则原地读取，不投影。",
+          )}
+        </p>
+      </div>
+    );
+  })();
+
   return (
     <PageShell
       title={t("office.workspace.title", "工作区")}
       subtitle={workspaceKey}
       actions={
-        <Link
-          className={styles.officeAgentLink}
-          to="/office"
-        >
+        <Link className={styles.officeAgentLink} to="/office">
           {t("office.workspace.back", "返回办公区")}
         </Link>
       }
     >
-      <div className={styles.officeBody}>
-        {/* 工作区规则 */}
-        <section className={styles.officeSection}>
-          <h2 className={styles.officeSectionTitle}>
-            {t("office.workspace.rules", "工作区规则")}
-          </h2>
-          {loading && rules.length === 0 ? (
-            <Skeleton active />
-          ) : rules.length === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={t("office.workspace.rulesEmpty", "这个工作区还没有规则")}
+      <div className={styles.workbench}>
+        <section className={styles.treePane}>
+          <div className={styles.treeHead}>
+            <h2 className={styles.treeTitle}>
+              {t("office.tree.title", "规则树")}
+            </h2>
+            <Input
+              size="small"
+              allowClear
+              value={query}
+              placeholder={t("office.tree.search", "搜索文件 / 规则")}
+              aria-label={t("office.tree.search", "搜索文件 / 规则")}
+              onChange={(event) => setQuery(event.target.value)}
             />
-          ) : (
-            <div className={styles.ruleList}>
-              {rules.map((rule) => (
-                <RuleCard
-                  key={rule.rule_id}
-                  rule={rule}
-                  projections={projectionsByRule.get(rule.rule_id) ?? []}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* 在此办公的 bot */}
-        <section className={styles.officeSection}>
-          <h2 className={styles.officeSectionTitle}>
-            {t("office.workspace.bots", "在此办公的 bot")}
-          </h2>
-          {workspaceAgents.length === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={t("office.workspace.botsEmpty", "没有 bot 绑定到该工作区")}
+          </div>
+          <div className={styles.treeBody}>
+            <RuleTree
+              nodes={tree}
+              selectedId={selectedIdResolved}
+              onSelect={setSelectedId}
+              query={query}
+              ariaLabel={t("office.tree.title", "规则树")}
             />
-          ) : (
-            <OctopCardGrid className={styles.officeGrid}>
-              {workspaceAgents.map((agent) => (
-                <OctopCard key={agent.agent_id}>
-                  <OctopCardHeader centered>
-                    <OctopCardTitleBlock>
-                      <OctopCardNameRow>
-                        <OctopCardName>{agent.name}</OctopCardName>
-                        <Link
-                          className={styles.officeAgentLink}
-                          to={`/office/agents/${encodeURIComponent(agent.agent_id)}`}
-                        >
-                          {t("office.roster.open", "进入")}
-                        </Link>
-                      </OctopCardNameRow>
-                    </OctopCardTitleBlock>
-                  </OctopCardHeader>
-                  <OctopCardDesc compact>
-                    <div className={styles.identityFacts}>
-                      <span>
-                        <span className={styles.ruleFactLabel}>
-                          {t("office.roster.workspace", "办公工作区")}
-                        </span>
-                        {agentRootDir(agent) ??
-                          t("office.roster.workspaceUnknown", "未绑定工作区")}
-                      </span>
-                    </div>
-                  </OctopCardDesc>
-                </OctopCard>
-              ))}
-            </OctopCardGrid>
-          )}
-        </section>
-
-        {/* 项目 */}
-        <section className={styles.officeSection}>
-          <h2 className={styles.officeSectionTitle}>
-            {t("office.workspace.projects", "项目")}
-          </h2>
-          {projects.length === 0 ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={t("office.workspace.projectsEmpty", "工作区目录下没有项目")}
-            />
-          ) : (
-            <div className={styles.projectList}>
-              {projects.map((project) => (
-                <OctopCard key={project.path} className={styles.projectCard}>
-                  <OctopCardHeader centered>
-                    <OctopCardTitleBlock>
-                      <OctopCardNameRow>
-                        <OctopCardName>{project.name}</OctopCardName>
-                      </OctopCardNameRow>
-                    </OctopCardTitleBlock>
-                  </OctopCardHeader>
-                  <OctopCardDesc compact>
-                    <div className={styles.identityFacts}>
-                      <span>
-                        <span className={styles.ruleFactLabel}>
-                          {t("office.workspace.projectRules", "已投影的工作区规则")}
-                        </span>
-                        {project.projectedRuleIds.length === 0
-                          ? t("office.projection.none", "未投影")
-                          : project.projectedRuleIds
-                              .map(
-                                (ruleId) =>
-                                  rules.find((rule) => rule.rule_id === ruleId)
-                                    ?.title ?? ruleId,
-                              )
-                              .join(" · ")}
-                      </span>
-                    </div>
-                  </OctopCardDesc>
-                  {project.agentsMd ? (
-                    <pre className={styles.ruleContent}>{project.agentsMd}</pre>
-                  ) : (
-                    <p className={styles.projectMissing}>
-                      {t("office.workspace.agentsMdMissing", "没有 AGENTS.md")}
-                      {project.error ? ` · ${project.error}` : ""}
-                    </p>
-                  )}
-                </OctopCard>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* 层级提示 */}
-        <section className={styles.officeSection}>
-          <p className={styles.officeHint}>
-            {t("office.workspace.scopeHint", "工作区规则的来源层")}：
-            {scopeLabel("workspace", t)}
-          </p>
-          <p className={styles.officeHint}>
-            <Tag color="cyan">{scopeLabel("workspace", t)}</Tag>
+          </div>
+          <div className={styles.treeFoot}>
             {t(
-              "office.workspace.projectionHint",
-              "工作区级规则会带来源标记合段进各项目 AGENTS.md；项目级规则原地读取，不投影。",
+              "office.tree.counts",
+              "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
+              {
+                n: rules.length,
+                p: rules.filter((rule) => rule.status === "pending").length,
+                a: projections.filter((p) => p.state !== "applied").length,
+              },
             )}
-          </p>
+          </div>
+        </section>
+
+        <section className={styles.panelPane}>
+          <div className={styles.panelCrumb}>
+            {trail.map((node, index) => (
+              <span key={node.id}>
+                {index > 0 ? (
+                  <span className={styles.panelCrumbSep}> / </span>
+                ) : null}
+                <button
+                  type="button"
+                  className={styles.panelCrumbLink}
+                  onClick={() => setSelectedId(node.id)}
+                >
+                  {node.name}
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className={styles.panelBody}>{panelBody}</div>
         </section>
       </div>
     </PageShell>

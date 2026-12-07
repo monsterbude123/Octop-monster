@@ -1,21 +1,24 @@
 /**
  * Labels of the office rules — the four layers of the office hierarchy and
- * the review / projection states. Every label goes through ``t(key, 中文默认)``
+ * the review / projection states. Every label goes through `t(key, 中文默认)`
  * so the pages stay readable without the locale files.
+ *
+ * Colour is **not** decided here any more: the office pages use the
+ * token-based `StatusChip` / `ScopeChip` owners, so this module only owns
+ * the words.
  */
 import type {
   OfficeProjectionState,
+  OfficeRuleProjection,
   OfficeRuleScope,
   OfficeRuleStatus,
+  OfficeRuleSpec,
 } from "../../../api/types/officeRules";
 
 type Translate = (key: string, fallback: string) => string;
 
 /** 来源层：哪一层产生的这条规则。 */
-export function scopeLabel(
-  scope: OfficeRuleScope,
-  t: Translate,
-): string {
+export function scopeLabel(scope: OfficeRuleScope, t: Translate): string {
   switch (scope) {
     case "office":
       return t("office.rule.scope.office", "办公区级");
@@ -67,60 +70,62 @@ export function projectionStateLabel(
   }
 }
 
-/** antd tag colour of a projection state. */
-export function projectionStateColor(
-  state: OfficeProjectionState | "none",
-): string {
-  switch (state) {
-    case "applied":
-      return "green";
-    case "failed":
-      return "red";
-    case "conflict":
-      return "orange";
-    case "stale":
-      return "gold";
-    default:
-      return "default";
+/**
+ * The worst state of a projection ledger — a rule with one failed target is
+ * **not** effective everywhere, and the panel has to say so.
+ */
+export function worstProjectionState(
+  states: OfficeProjectionState[],
+): OfficeProjectionState | "none" {
+  if (states.length === 0) return "none";
+  const order: OfficeProjectionState[] = [
+    "conflict",
+    "failed",
+    "stale",
+    "applied",
+  ];
+  for (const candidate of order) {
+    if (states.includes(candidate)) return candidate;
   }
-}
-
-/** antd tag colour of a review status. */
-export function statusColor(status: OfficeRuleStatus): string {
-  switch (status) {
-    case "draft":
-      return "default";
-    case "pending":
-      return "blue";
-    case "approved":
-      return "cyan";
-    case "rejected":
-      return "red";
-    case "projected":
-      return "green";
-    default:
-      return "default";
-  }
+  return "applied";
 }
 
 /**
- * Summarise the projection ledger of one rule.
+ * The single state a card shows.
  *
- * The worst state wins — a rule with one failed target is **not** effective
- * everywhere, and the panel has to say so.
+ * A rule carries two state machines (contract §3): the review status and the
+ * projection ledger. Showing both is how the same state ended up expressed
+ * twice, so the card shows **one** marker — the one that needs a human:
+ *
+ *   - a rule waiting for a human (草稿 / 待审 / 已驳回) shows its review state;
+ *   - a rule that passed the review shows the projection state.
+ */
+export function effectiveStatus(
+  rule: OfficeRuleSpec,
+  projections: OfficeRuleProjection[],
+): { kind: "rule" | "projection"; state: string } {
+  if (
+    rule.status === "draft" ||
+    rule.status === "pending" ||
+    rule.status === "rejected"
+  ) {
+    return { kind: "rule", state: rule.status };
+  }
+  const worst = worstProjectionState(projections.map((p) => p.state));
+  if (worst === "none") return { kind: "rule", state: rule.status };
+  return { kind: "projection", state: worst };
+}
+
+/**
+ * Summarise the projection ledger of one rule (worst state wins).
  */
 export function summarizeProjection(
   states: OfficeProjectionState[],
   t: Translate,
 ): { text: string; state: OfficeProjectionState | "none" } {
-  if (states.length === 0) {
+  const worst = worstProjectionState(states);
+  if (worst === "none") {
     return { text: t("office.projection.none", "未投影"), state: "none" };
   }
-  const order: OfficeProjectionState[] = ["conflict", "failed", "stale", "applied"];
-  for (const candidate of order) {
-    if (states.includes(candidate)) {
-      return { text: projectionStateLabel(candidate, t), state: candidate };
-    }
-  }
-  return { text: projectionStateLabel("applied", t), state: "applied" };
+  return { text: projectionStateLabel(worst, t), state: worst };
 }

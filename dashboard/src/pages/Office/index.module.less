@@ -1,94 +1,500 @@
 // Office pages — the three layers of the office hierarchy.
+//
+// The office family is a **workbench**: a file tree on the left (drawn on a
+// canvas) and the content of the selected node on the right. The rules live
+// in files, so the interface shows them as files.
+//
+// Colour comes from the Octop tokens only — no hard coded fallback, no antd
+// palette. The single accent of the tree is `--office-accent`, which follows
+// the palette the user picked (`--fn-accent` → `--fn-color-brand`).
 
-.officeBody {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  padding-bottom: 24px;
+.workbench {
+  --office-accent: var(--fn-accent);
+
+  display: grid;
+  grid-template-columns: minmax(320px, 38%) 1fr;
+  /* One screen: the tree and the panel scroll on their own, the page does not
+     scroll. A viewport height keeps the workbench the same size whatever the
+     panel content is (the panel would otherwise stretch the whole page). */
+  height: calc(100vh - 176px);
+  min-height: 420px;
+  border: 1px solid var(--fn-border-primary);
+  border-radius: var(--fn-radius-lg);
+  overflow: hidden;
+  background: var(--fn-bg-primary);
 }
 
-.officeSection {
+// --- 左：规则树 -------------------------------------------------------------
+
+.treePane {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--fn-border-primary);
+  background: var(--fn-bg-secondary);
 }
 
-.officeSectionHead {
+.treeHead {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--fn-border-secondary);
+}
+
+.treeTitle {
+  margin: 0;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fn-text-tertiary);
+}
+
+.treeBody {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.treeFoot {
+  flex: none;
+  padding: 8px 14px;
+  border-top: 1px solid var(--fn-border-secondary);
+  font-size: 11px;
+  color: var(--fn-text-tertiary);
+}
+
+.treeHost {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+.treeStage {
+  position: relative;
+  width: 100%;
+}
+
+.treeCanvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+}
+
+.treeLabels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.treeLabel {
+  position: absolute;
+  transform: translate(0, -50%);
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 260px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: var(--fn-radius-sm);
+  background: transparent;
+  font-family: var(--fn-font-mono);
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--fn-text-secondary);
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    color var(--fn-transition-fast),
+    opacity var(--fn-transition-fast);
+}
+
+.treeLabel:hover {
+  color: var(--fn-text-primary);
+}
+
+.treeLabel:focus-visible {
+  outline: 1px solid var(--office-accent);
+  outline-offset: 1px;
+}
+
+.treeLabelParent {
+  transform: translate(0, -100%);
+  padding-bottom: 6px;
+  color: var(--fn-text-tertiary);
+}
+
+.treeLabelSelected {
+  color: var(--fn-text-primary);
+}
+
+.treeLabelDim {
+  opacity: 0.24;
+}
+
+.treeLabelName {
+  white-space: normal;
+  word-break: break-word;
+  max-width: 150px;
+}
+
+.treeLabelMeta {
+  flex: none;
+  font-size: 9.5px;
+  color: var(--fn-text-tertiary);
+  white-space: nowrap;
+}
+
+// --- 右：内容面板 -----------------------------------------------------------
+
+.panelPane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--fn-bg-primary);
+}
+
+.panelHead {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding: 8px 16px 0;
+  border-bottom: 1px solid var(--fn-border-secondary);
 }
 
-.officeSectionTitle {
+.panelTabs {
+  display: flex;
+  gap: 2px;
+}
+
+.panelTab {
+  border: 0;
+  background: transparent;
+  padding: 6px 10px;
+  margin-bottom: -1px;
+  border-bottom: 1px solid transparent;
+  font-size: 12.5px;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  transition:
+    color var(--fn-transition-fast),
+    border-color var(--fn-transition-fast);
+}
+
+.panelTab:hover {
+  color: var(--fn-text-secondary);
+}
+
+.panelTabOn {
+  color: var(--fn-text-primary);
+  border-bottom-color: var(--office-accent);
+}
+
+.panelCrumb {
+  flex: none;
+  padding: 8px 16px 0;
+  font-family: var(--fn-font-mono);
+  font-size: 11px;
+  color: var(--fn-text-tertiary);
+}
+
+.panelCrumbSep {
+  color: var(--fn-text-quaternary);
+}
+
+.panelCrumbLink {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  transition: color var(--fn-transition-fast);
+}
+
+.panelCrumbLink:hover {
+  color: var(--office-accent);
+}
+
+.panelActions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px 0;
+}
+
+.panelBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 16px 40px;
+}
+
+.panelSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.panelSectionTitle {
   margin: 0;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--fn-text-primary);
 }
 
-.officeScopeSelect {
-  min-width: 140px;
-}
-
-.officeHint {
+.panelList {
+  list-style: none;
   margin: 0;
-  font-size: 12px;
-  color: var(--fn-text-secondary);
+  padding: 0;
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.officeGrid {
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-}
-
-.officeTwoColumns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+.panelLink {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 12px;
-}
-
-.officeThreeColumns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
-}
-
-.officeAssetList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.officeAgentLink {
-  font-size: 12px;
-  color: var(--fn-color-primary, #0969da);
-  text-decoration: none;
-}
-
-.identityCard {
-  padding: 16px 20px;
-}
-
-.identityFacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 6px 0;
   font-size: 13px;
-  color: var(--fn-text-primary);
+  color: var(--fn-text-secondary);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--fn-transition-fast);
 }
 
-.ruleFact {
+.panelLink:hover {
+  color: var(--office-accent);
+}
+
+.panelLinkMeta {
+  font-family: var(--fn-font-mono);
+  font-size: 11px;
+  color: var(--fn-text-tertiary);
+}
+
+// --- 状态标记 ---------------------------------------------------------------
+
+.statusChip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  padding: 1px 8px 1px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--fn-radius-full);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+  transition: opacity var(--fn-transition-fast);
 }
 
-.ruleFactLabel {
+.statusChipText {
+  white-space: nowrap;
+}
+
+.toneOk {
+  color: var(--fn-color-success);
+  background: var(--fn-bg-success-light);
+  border-color: var(--fn-border-success);
+}
+
+.toneWarn {
+  color: var(--fn-color-warning-text);
+  background: var(--fn-bg-warning-light);
+  border-color: var(--fn-color-warning-border);
+}
+
+.toneBad {
+  color: var(--fn-color-danger);
+  background: var(--fn-bg-danger-light);
+  border-color: var(--fn-color-danger-border);
+}
+
+.tonePlain {
   color: var(--fn-text-tertiary);
+  background: var(--fn-bg-tertiary);
+  border-color: var(--fn-border-secondary);
+}
+
+.scopeChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-full);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--fn-text-tertiary);
+  white-space: nowrap;
+}
+
+// --- 事实网格 ---------------------------------------------------------------
+
+.factGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px 24px;
+  margin: 0;
+}
+
+.factItem {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 12px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.factLabel {
+  margin: 0;
   font-size: 12px;
+  color: var(--fn-text-tertiary);
+}
+
+.factValue {
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--fn-text-primary);
+  word-break: break-word;
+}
+
+// --- 规则正文 ---------------------------------------------------------------
+
+.ruleBody {
+  margin: 12px 20px 0;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-bg-secondary);
+  overflow: hidden;
+}
+
+.ruleBodyInner {
+  max-height: 320px;
+  overflow: auto;
+  padding: 12px 14px;
+}
+
+.ruleBodyMarkdown {
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.ruleBodyToggle {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--fn-border-secondary);
+  background: transparent;
+  padding: 6px 0;
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  transition: color var(--fn-transition-fast);
+}
+
+.ruleBodyToggle:hover {
+  color: var(--office-accent);
+}
+
+// --- 投影台账表 -------------------------------------------------------------
+
+.projectionTableWrap {
+  margin: 12px 20px 0;
+  overflow-x: auto;
+}
+
+.projectionTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.projectionTable th {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--fn-border-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--fn-text-tertiary);
+}
+
+.projectionTable td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--fn-border-secondary);
+  vertical-align: top;
+  color: var(--fn-text-secondary);
+}
+
+.projectionTarget {
+  max-width: 320px;
+}
+
+.projectionTarget code {
+  font-family: var(--fn-font-mono);
+  font-size: 11.5px;
+  color: var(--fn-text-primary);
+  word-break: break-all;
+}
+
+.projectionEmpty {
+  color: var(--fn-text-quaternary);
+}
+
+.projectionReason {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.projectionReasonText {
+  white-space: normal;
+  word-break: break-word;
+}
+
+.reasonClamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.reasonToggle {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 11.5px;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  transition: color var(--fn-transition-fast);
+}
+
+.reasonToggle:hover {
+  color: var(--office-accent);
+}
+
+// --- 规则卡 -----------------------------------------------------------------
+
+.ruleCard {
+  padding-bottom: 12px;
 }
 
 .ruleList {
@@ -97,68 +503,116 @@
   gap: 12px;
 }
 
-.ruleCard {
-  padding-bottom: 12px;
-}
+// --- 投影台账（面板） -------------------------------------------------------
 
-.ruleState {
-  font-size: 12px;
-}
-
-.ruleTag {
-  margin-inline-end: 0;
-}
-
-.ruleFacts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.projectionList {
+.ledgerList {
   list-style: none;
-  margin: 8px 20px 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 10px;
 }
 
-.projectionRow {
+.ledgerRow {
+  padding: 10px 12px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+}
+
+.ledgerHead {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ledgerTitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fn-text-primary);
+}
+
+.ledgerTarget {
+  margin: 4px 0 0;
+  font-family: var(--fn-font-mono);
+  font-size: 11.5px;
+  color: var(--fn-text-tertiary);
+  word-break: break-all;
+}
+
+.ledgerDetail {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--fn-text-secondary);
+  word-break: break-word;
+}
+
+// --- 通用 -------------------------------------------------------------------
+
+.officeAgentLink {
+  font-size: 12px;
+  color: var(--fn-color-primary);
+  text-decoration: none;
+  transition: color var(--fn-transition-fast);
+}
+
+.officeAgentLink:hover {
+  color: var(--fn-text-primary);
+}
+
+.officeHint {
+  margin: 0;
   font-size: 12px;
   color: var(--fn-text-secondary);
-  min-width: 0;
 }
 
-.projectionPath {
-  font-family: var(--fn-font-mono, ui-monospace, monospace);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.projectionDetail {
-  color: var(--fn-text-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ruleContent {
+.projectMissing {
   margin: 12px 20px 0;
-  padding: 12px;
-  max-height: 320px;
-  overflow: auto;
-  background: var(--fn-bg-secondary, #f6f8fa);
-  border-radius: 6px;
-  font-family: var(--fn-font-mono, ui-monospace, monospace);
   font-size: 12px;
-  line-height: 1.6;
-  white-space: pre-wrap;
+  color: var(--fn-text-tertiary);
+}
+
+.subagentDesc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+}
+
+.experienceList {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--fn-text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   word-break: break-word;
+}
+
+.modalHint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+}
+
+.modalGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+}
+
+.modalField,
+.modalFieldWide {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+}
+
+.modalFieldWide {
+  grid-column: 1 / -1;
 }
 
 // --- 待审面板 ---------------------------------------------------------------
@@ -183,7 +637,7 @@
   gap: 12px;
   padding: 12px 16px;
   border: 1px solid var(--fn-border-secondary);
-  border-radius: 8px;
+  border-radius: var(--fn-radius-md);
 }
 
 .pendingMain {
@@ -251,7 +705,18 @@
   max-height: 360px;
   overflow: auto;
   border: 1px solid var(--fn-border-secondary);
-  border-radius: 6px;
+  border-radius: var(--fn-radius-md);
+}
+
+.pendingContent {
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-bg-secondary);
+  font-size: 13px;
+  line-height: 1.7;
 }
 
 .pendingDetailActions {
@@ -260,63 +725,31 @@
   margin-top: 8px;
 }
 
-// --- 工作区 / bot 页 --------------------------------------------------------
+@media (max-width: 900px) {
+  .workbench {
+    grid-template-columns: 1fr;
+    grid-template-rows: 300px 1fr;
+  }
 
-.projectList {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  .treePane {
+    border-right: 0;
+    border-bottom: 1px solid var(--fn-border-primary);
+  }
+
+  .modalGrid {
+    grid-template-columns: 1fr;
+  }
 }
 
-.projectCard {
-  padding-bottom: 12px;
-}
-
-.projectMissing {
-  margin: 12px 20px 0;
-  font-size: 12px;
-  color: var(--fn-text-tertiary);
-}
-
-.subagentTree {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.subagentNode {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 12px;
-  border-left: 2px solid var(--fn-border-secondary);
-}
-
-.subagentButton {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  text-align: left;
-}
-
-.subagentDesc {
-  font-size: 12px;
-  color: var(--fn-text-tertiary);
-}
-
-.experienceList {
-  margin: 6px 0 0;
-  padding-left: 16px;
-  font-size: 12px;
-  color: var(--fn-text-secondary);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+@media (prefers-reduced-motion: reduce) {
+  .treeLabel,
+  .panelTab,
+  .panelCrumbLink,
+  .panelLink,
+  .statusChip,
+  .reasonToggle,
+  .ruleBodyToggle,
+  .officeAgentLink {
+    transition: none;
+  }
 }

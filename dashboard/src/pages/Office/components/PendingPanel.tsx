@@ -1,19 +1,26 @@
 /**
  * PendingPanel — the office review queue.
  *
- * Data source: ``GET /api/office/rules/pending`` (contract §5).
- * Approve → ``POST /api/office/rules/{id}/approve`` (returns the rule plus
- * what the projection did on every target), reject → ``POST
- * /api/office/rules/{id}/reject`` with a review note.
+ * Data source: `GET /api/office/rules/pending` (contract §5).
+ * Approve → `POST /api/office/rules/{id}/approve` (returns the rule plus
+ * what the projection did on every target), reject → `POST
+ * /api/office/rules/{id}/reject` with a review note.
  *
  * A projection that failed or conflicted does **not** block the approval —
  * the panel has to say so explicitly instead of showing a green tick.
+ *
+ * The queue reuses the office owners: one {@link StatusChip} per row (icon +
+ * text + token colour), the shared {@link EmptyState} / {@link ListSkeleton}
+ * and the shared Markdown renderer for the rule text.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Button, Drawer, Empty, Input, Modal, Skeleton, Tag } from "antd";
+import { Alert, Button, Drawer, Input, Modal } from "antd";
 import { message } from "@/utils/antdMessage";
 import GitDiffView from "../../../components/GitDiffView";
+import Markdown from "../../../components/Markdown";
+import { EmptyState } from "../../../components/EmptyState";
+import { ListSkeleton } from "../../../components/Skeleton";
 import { officeRulesApi } from "../../../api/modules/officeRules";
 import type {
   OfficeApproveResult,
@@ -26,12 +33,10 @@ import {
   loadEffectiveBaseline,
   type EffectiveBaseline,
 } from "./effectiveBaseline";
-import {
-  projectionStateColor,
-  projectionStateLabel,
-  scopeLabel,
-  statusLabel,
-} from "./labels";
+import { scopeLabel } from "./labels";
+import ProjectionTable from "./ProjectionTable";
+import ScopeChip from "./ScopeChip";
+import StatusChip from "./StatusChip";
 import styles from "../index.module.less";
 
 interface PendingPanelProps {
@@ -40,7 +45,10 @@ interface PendingPanelProps {
   onReviewed?: () => void;
 }
 
-export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) {
+export default function PendingPanel({
+  agents,
+  onReviewed,
+}: PendingPanelProps) {
   const { t } = useTranslation();
   const [rules, setRules] = useState<OfficeRuleSpec[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,7 +64,7 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
   const [rejecting, setRejecting] = useState(false);
 
   /**
-   * The i18n hook returns a fresh ``t`` on every render — keeping it in the
+   * The i18n hook returns a fresh `t` on every render — keeping it in the
    * dependency list of the loader would re-fire the request in a loop.
    */
   const tRef = useRef(t);
@@ -68,7 +76,8 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
       setRules(await officeRulesApi.pending());
     } catch (e) {
       message.error(
-        (e as Error).message ?? tRef.current("office.pending.loadFailed", "加载待审队列失败"),
+        (e as Error).message ??
+          tRef.current("office.pending.loadFailed", "加载待审队列失败"),
       );
     } finally {
       setLoading(false);
@@ -88,7 +97,11 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
       try {
         const loaded = await officeRulesApi.get(rule.rule_id);
         setDetail(loaded);
-        const found = await loadEffectiveBaseline(loaded, loaded.projections, agents);
+        const found = await loadEffectiveBaseline(
+          loaded,
+          loaded.projections,
+          agents,
+        );
         setBaseline(found);
       } catch (e) {
         message.error(
@@ -106,7 +119,9 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
     async (rule: OfficeRuleSpec) => {
       setBusyId(rule.rule_id);
       try {
-        const result: OfficeApproveResult = await officeRulesApi.approve(rule.rule_id);
+        const result: OfficeApproveResult = await officeRulesApi.approve(
+          rule.rule_id,
+        );
         reportApproval(result, tRef.current);
         setSelected(null);
         await load();
@@ -136,7 +151,8 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
       onReviewed?.();
     } catch (e) {
       message.error(
-        (e as Error).message ?? tRef.current("office.pending.rejectFailed", "驳回失败"),
+        (e as Error).message ??
+          tRef.current("office.pending.rejectFailed", "驳回失败"),
       );
     } finally {
       setRejecting(false);
@@ -154,10 +170,10 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
   return (
     <div className={styles.pendingPanel}>
       {loading && rules.length === 0 ? (
-        <Skeleton active />
+        <ListSkeleton rows={4} />
       ) : rules.length === 0 ? (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
+        <EmptyState
+          variant="mascot"
           description={t("office.pending.empty", "没有待审的规范")}
         />
       ) : (
@@ -173,8 +189,8 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
                   {rule.title || t("office.rule.untitled", "未命名规范")}
                 </span>
                 <span className={styles.pendingMeta}>
-                  <Tag color="blue">{statusLabel(rule.status, t)}</Tag>
-                  <span>{scopeLabel(rule.scope, t)}</span>
+                  <StatusChip kind="rule" state={rule.status} t={t} />
+                  <ScopeChip label={scopeLabel(rule.scope, t)} />
                   <span>
                     {t("office.rule.version", "版本")} {rule.version}
                   </span>
@@ -224,12 +240,13 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
               {selected.title || t("office.rule.untitled", "未命名规范")}
             </h3>
             <div className={styles.pendingMeta}>
-              <Tag color="blue">{scopeLabel(selected.scope, t)}</Tag>
+              <ScopeChip label={scopeLabel(selected.scope, t)} />
               <span>
                 {t("office.rule.version", "版本")} {selected.version}
               </span>
               <span>
-                {t("office.rule.sourceLayer", "来源层")} {scopeLabel(selected.scope, t)}
+                {t("office.rule.sourceLayer", "来源层")}{" "}
+                {scopeLabel(selected.scope, t)}
               </span>
               {selected.scope_key ? (
                 <span>
@@ -238,27 +255,10 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
               ) : null}
             </div>
 
-            {detailLoading ? <Skeleton active /> : null}
+            {detailLoading ? <ListSkeleton rows={3} /> : null}
 
             {detail && detail.projections.length > 0 ? (
-              <ul className={styles.projectionList}>
-                {detail.projections.map((p) => (
-                  <li
-                    key={`${p.target_kind}:${p.target_id}`}
-                    className={styles.projectionRow}
-                  >
-                    <Tag color={projectionStateColor(p.state)}>
-                      {projectionStateLabel(p.state, t)}
-                    </Tag>
-                    <span className={styles.projectionPath} title={p.target_path}>
-                      {p.target_path}
-                    </span>
-                    {p.detail ? (
-                      <span className={styles.projectionDetail}>{p.detail}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
+              <ProjectionTable projections={detail.projections} t={t} />
             ) : null}
 
             <h4 className={styles.pendingSectionTitle}>
@@ -267,7 +267,8 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
             {baseline ? (
               <>
                 <p className={styles.pendingBaselineSource}>
-                  {t("office.pending.baselineSource", "基线来源")}：{baseline.sourcePath}
+                  {t("office.pending.baselineSource", "基线来源")}：
+                  {baseline.sourcePath}
                 </p>
                 <div className={styles.pendingDiff}>
                   <GitDiffView diff={diff()} />
@@ -287,7 +288,9 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
             <h4 className={styles.pendingSectionTitle}>
               {t("office.pending.contentTitle", "规范全文")}
             </h4>
-            <pre className={styles.ruleContent}>{selected.content}</pre>
+            <div className={styles.pendingContent}>
+              <Markdown content={selected.content} />
+            </div>
 
             <div className={styles.pendingDetailActions}>
               <Button
@@ -325,7 +328,12 @@ export default function PendingPanel({ agents, onReviewed }: PendingPanelProps) 
         }}
         onOk={() => void reject()}
       >
-        <p>{t("office.pending.rejectHint", "驳回后规范回到草稿状态，请写明原因。")}</p>
+        <p>
+          {t(
+            "office.pending.rejectHint",
+            "驳回后规范回到草稿状态，请写明原因。",
+          )}
+        </p>
         <Input.TextArea
           rows={3}
           value={rejectReason}
@@ -351,10 +359,7 @@ function reportApproval(
 
   if (conflict.length > 0) {
     message.warning(
-      t(
-        "office.pending.approveConflict",
-        "已批准，但落点被改过，需人工处理",
-      ),
+      t("office.pending.approveConflict", "已批准，但落点被改过，需人工处理"),
     );
     return;
   }

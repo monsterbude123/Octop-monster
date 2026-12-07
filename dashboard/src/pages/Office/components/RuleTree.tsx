@@ -1,0 +1,507 @@
+/**
+ * RuleTree — the file tree of the office, drawn on a canvas.
+ *
+ * The office pages used to be a wall of cards, so "which rules does this
+ * workspace have" was a hunt. The rules live in files, so the interface shows
+ * them as a tree: the trunk enters from the left edge, directories are
+ * branches, files and rules are glowing nodes, and the DOM keeps only the
+ * labels (clickable, focusable, readable by a screen reader).
+ *
+ * The canvas is decoration **and** structure: the node positions are
+ * measured from the text, so nothing overlaps, and the tree occupies the
+ * whole pane instead of a corner of it.
+ *
+ * Owner of the colour is the Octop token system (`--office-accent` →
+ * `--fn-accent`), so the tree follows the palette the user picked.
+ */
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import cx from "classnames";
+import styles from "../index.module.less";
+
+export type TreeNodeKind = "root" | "dir" | "file" | "bot" | "rule";
+export type TreeTone = "ok" | "warn" | "bad" | "plain";
+
+export interface TreeNode {
+  id: string;
+  name: string;
+  kind: TreeNodeKind;
+  meta?: string;
+  tone?: TreeTone;
+  children?: TreeNode[];
+}
+
+interface RuleTreeProps {
+  nodes: TreeNode[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  /** Free text filter — non matching nodes are dimmed, not removed. */
+  query?: string;
+  ariaLabel?: string;
+}
+
+interface Placed {
+  node: TreeNode;
+  depth: number;
+  parentId: string | null;
+  childIds: string[];
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+const PAD_X = 38;
+const PAD_Y = 34;
+const MIN_ROW = 32;
+const MAX_ROW = 54;
+const LABEL_FONT =
+  '11px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
+
+/** Off-screen measuring context — the column width follows the text. */
+let measureContext: CanvasRenderingContext2D | null = null;
+function measureText(text: string): number {
+  if (typeof document === "undefined") return text.length * 6.6;
+  if (!measureContext) {
+    const canvas = document.createElement("canvas");
+    measureContext = canvas.getContext("2d");
+  }
+  if (!measureContext) return text.length * 6.6;
+  measureContext.font = LABEL_FONT;
+  return measureContext.measureText(text).width;
+}
+
+/** Parse a css colour into rgba components so the canvas can fade it. */
+function parseColor(value: string): { r: number; g: number; b: number } {
+  const raw = value.trim();
+  const hex = raw.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    let body = hex[1];
+    if (body.length === 3) {
+      body = body
+        .split("")
+        .map((c) => c + c)
+        .join("");
+    }
+    return {
+      r: parseInt(body.slice(0, 2), 16),
+      g: parseInt(body.slice(2, 4), 16),
+      b: parseInt(body.slice(4, 6), 16),
+    };
+  }
+  const rgb = raw.match(/rgba?\(([^)]+)\)/i);
+  if (rgb) {
+    const parts = rgb[1].split(",").map((part) => parseFloat(part.trim()));
+    return { r: parts[0] ?? 0, g: parts[1] ?? 0, b: parts[2] ?? 0 };
+  }
+  return { r: 124, g: 58, b: 237 };
+}
+
+function rgba(
+  color: { r: number; g: number; b: number },
+  alpha: number,
+): string {
+  return `rgba(${color.r}, ${color.g}, ${color.b}, ${alpha})`;
+}
+
+function flatten(nodes: TreeNode[]): Placed[] {
+  const placed: Placed[] = [];
+  const walk = (list: TreeNode[], depth: number, parentId: string | null) => {
+    for (const node of list) {
+      const children = node.children ?? [];
+      placed.push({
+        node,
+        depth,
+        parentId,
+        childIds: children.map((child) => child.id),
+      });
+      walk(children, depth + 1, node.id);
+    }
+  };
+  walk(nodes, 0, null);
+  return placed;
+}
+
+/** Ids of the nodes that match the query (a node matches on its own text). */
+function matchingIds(placed: Placed[], query: string): Set<string> {
+  const needle = query.trim().toLowerCase();
+  const hits = new Set<string>();
+  if (!needle) return hits;
+  for (const item of placed) {
+    const haystack = `${item.node.name} ${item.node.meta ?? ""}`.toLowerCase();
+    if (haystack.includes(needle)) {
+      hits.add(item.node.id);
+      // keep the path to the root visible
+      let parent = item.parentId;
+      while (parent) {
+        hits.add(parent);
+        parent = placed.find((p) => p.node.id === parent)?.parentId ?? null;
+      }
+    }
+  }
+  return hits;
+}
+
+export default function RuleTree({
+  nodes,
+  selectedId,
+  onSelect,
+  query = "",
+  ariaLabel,
+}: RuleTreeProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
+  const queryRef = useRef(query);
+  queryRef.current = query;
+
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    if (typeof ResizeObserver === "undefined") {
+      // jsdom / very old browsers — fall back to a virtual pane so the
+      // labels still have a position instead of collapsing into one point.
+      setSize({ width: 480, height: 600 });
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      const rect = host.getBoundingClientRect();
+      setSize({
+        width: Math.max(0, rect.width),
+        height: Math.max(0, rect.height),
+      });
+    });
+    observer.observe(host);
+    const rect = host.getBoundingClientRect();
+    setSize({
+      width: Math.max(0, rect.width),
+      height: Math.max(0, rect.height),
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  const placed = useMemo(() => flatten(nodes), [nodes]);
+
+  const layout = useMemo(() => {
+    const map = new Map<string, Point>();
+    // A pane without a measured size (jsdom, hidden pane) still needs a
+    // layout, otherwise every label would collapse onto the same spot.
+    const paneWidth = size.width > 0 ? size.width : 480;
+    const paneHeight = size.height > 0 ? size.height : 600;
+    if (placed.length === 0) return { map, contentHeight: paneHeight };
+
+    const leaves = Math.max(
+      1,
+      placed.filter((item) => item.childIds.length === 0).length,
+    );
+    const rowHeight = Math.max(
+      MIN_ROW,
+      Math.min(MAX_ROW, (paneHeight - PAD_Y * 2) / leaves),
+    );
+
+    let nextY = PAD_Y;
+    const assign = (node: TreeNode) => {
+      const children = node.children ?? [];
+      if (children.length === 0) {
+        map.set(node.id, { x: 0, y: nextY });
+        nextY += rowHeight;
+        return;
+      }
+      for (const child of children) assign(child);
+      const first = map.get(children[0].id);
+      const last = map.get(children[children.length - 1].id);
+      if (first && last) {
+        map.set(node.id, { x: 0, y: (first.y + last.y) / 2 });
+      }
+    };
+    for (const node of nodes) assign(node);
+
+    const maxDepth = placed.reduce((acc, item) => Math.max(acc, item.depth), 0);
+    const columnWidth: number[] = [];
+    for (let depth = 0; depth <= maxDepth; depth += 1) {
+      let width = 0;
+      for (const item of placed) {
+        if (item.depth !== depth) continue;
+        width = Math.max(width, measureText(item.node.name));
+      }
+      columnWidth[depth] = Math.max(70, Math.min(180, width + 26));
+    }
+    const total = columnWidth.reduce((acc, width) => acc + width, 0);
+    const available = paneWidth - PAD_X - 24;
+    const columns: number[] = [];
+    let cursor = PAD_X;
+    if (total <= available) {
+      const extra = (available - total) / columnWidth.length;
+      for (let depth = 0; depth <= maxDepth; depth += 1) {
+        columns[depth] = cursor;
+        cursor += columnWidth[depth] + extra;
+      }
+    } else {
+      const scale = available / total;
+      for (let depth = 0; depth <= maxDepth; depth += 1) {
+        columns[depth] = cursor;
+        cursor += columnWidth[depth] * scale;
+      }
+    }
+    for (const item of placed) {
+      const point = map.get(item.node.id);
+      if (point) point.x = columns[item.depth] ?? PAD_X;
+    }
+    // The stage is as tall as the tree needs: the pane scrolls when the tree
+    // is bigger than the window, the tree never gets cut off silently.
+    const contentHeight = PAD_Y * 2 + leaves * rowHeight;
+    return { map, contentHeight };
+  }, [nodes, placed, size.width, size.height]);
+
+  const positions = layout.map;
+  const contentHeight = layout.contentHeight;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const host = hostRef.current;
+    if (!canvas || !host) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = size.width > 0 ? size.width : 480;
+    const height = contentHeight;
+    if (width <= 0 || height <= 0) return;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const style = window.getComputedStyle(host);
+    const colors = {
+      accent: parseColor(style.getPropertyValue("--office-accent") || ""),
+      warn: parseColor(style.getPropertyValue("--fn-color-warning") || ""),
+      danger: parseColor(style.getPropertyValue("--fn-color-danger") || ""),
+      text: parseColor(style.getPropertyValue("--fn-text-primary") || ""),
+    };
+
+    const reduced = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    const motes = Array.from({ length: 34 }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      vx: (Math.random() - 0.5) * 0.14,
+      vy: (Math.random() - 0.5) * 0.14,
+      r: 0.4 + Math.random() * 0.9,
+      a: 0.12 + Math.random() * 0.4,
+    }));
+    const threads = Array.from({ length: 16 }, () => ({
+      y: Math.random() * height,
+      amp: 5 + Math.random() * 14,
+      len: 0.25 + Math.random() * 0.45,
+      x0: Math.random() * 1.4 - 0.2,
+      phase: Math.random() * Math.PI * 2,
+      a: 0.03 + Math.random() * 0.035,
+      speed: 0.00004 + Math.random() * 0.00008,
+    }));
+
+    const draw = () => {
+      ctx.clearRect(0, 0, width, height);
+      const now = reduced ? 0 : Date.now();
+
+      // ambient filaments — the reference texture, kept faint
+      for (const thread of threads) {
+        const drift = ((thread.x0 + now * thread.speed) % 1.6) - 0.3;
+        ctx.strokeStyle = rgba(colors.accent, thread.a);
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        for (let step = 0; step <= 1; step += 0.1) {
+          const x = drift * width + step * width * thread.len;
+          const y =
+            thread.y +
+            Math.sin(step * 7 + thread.phase + now * 0.00022) * thread.amp;
+          if (step === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      for (const mote of motes) {
+        if (!reduced) {
+          mote.x += mote.vx;
+          mote.y += mote.vy;
+          if (mote.x < 0) mote.x = width;
+          if (mote.x > width) mote.x = 0;
+          if (mote.y < 0) mote.y = height;
+          if (mote.y > height) mote.y = 0;
+        }
+        ctx.globalAlpha = mote.a;
+        ctx.fillStyle = rgba(colors.accent, 1);
+        ctx.beginPath();
+        ctx.arc(mote.x, mote.y, mote.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      const selected = selectedRef.current;
+      const hits = matchingIds(placed, queryRef.current);
+      const filtering = queryRef.current.trim().length > 0;
+
+      const isOnPath = (id: string): boolean => {
+        let current: Placed | undefined = placed.find((p) => p.node.id === id);
+        while (current) {
+          if (current.node.id === selected) return true;
+          current = current.parentId
+            ? placed.find((p) => p.node.id === current?.parentId)
+            : undefined;
+        }
+        return false;
+      };
+
+      // the trunk enters from the left edge
+      const roots = placed.filter((item) => item.parentId === null);
+      for (const root of roots) {
+        const point = positions.get(root.node.id);
+        if (!point) continue;
+        const gradient = ctx.createLinearGradient(0, 0, point.x, 0);
+        gradient.addColorStop(0, rgba(colors.accent, 0));
+        gradient.addColorStop(1, rgba(colors.accent, 0.55));
+        ctx.strokeStyle = gradient;
+        ctx.lineWidth = 1.3;
+        ctx.shadowColor = rgba(colors.accent, 0.8);
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.moveTo(0, point.y);
+        ctx.lineTo(point.x, point.y);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
+      // branches
+      for (const item of placed) {
+        if (!item.parentId) continue;
+        const from = positions.get(item.parentId);
+        const to = positions.get(item.node.id);
+        if (!from || !to) continue;
+        const onPath = isOnPath(item.node.id);
+        const dim = filtering && !hits.has(item.node.id);
+        ctx.globalAlpha = dim ? 0.1 : onPath ? 0.9 : 0.26;
+        ctx.strokeStyle = rgba(colors.accent, 1);
+        ctx.lineWidth = onPath ? 1.5 : 0.9;
+        if (onPath) {
+          ctx.shadowColor = rgba(colors.accent, 0.8);
+          ctx.shadowBlur = 12;
+        }
+        const dx = (to.x - from.x) * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.bezierCurveTo(from.x + dx, from.y, to.x - dx, to.y, to.x, to.y);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+      ctx.globalAlpha = 1;
+
+      // nodes
+      for (const item of placed) {
+        const point = positions.get(item.node.id);
+        if (!point) continue;
+        const dim = filtering && !hits.has(item.node.id);
+        const isSelected = item.node.id === selected;
+        ctx.globalAlpha = dim ? 0.22 : 1;
+
+        if (item.node.tone === "warn" || item.node.tone === "bad") {
+          ctx.strokeStyle = rgba(
+            item.node.tone === "bad" ? colors.danger : colors.warn,
+            0.8,
+          );
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, 6.5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        const radius =
+          item.node.kind === "file"
+            ? 3.1
+            : item.node.kind === "bot"
+            ? 3.4
+            : item.node.kind === "rule"
+            ? 2.7
+            : 2.4;
+        ctx.shadowColor = rgba(colors.accent, 0.9);
+        ctx.shadowBlur = isSelected ? 16 : item.node.kind === "file" ? 7 : 4;
+        ctx.fillStyle = isSelected
+          ? rgba(colors.text, 1)
+          : rgba(colors.accent, dim ? 0.3 : 0.85);
+        ctx.beginPath();
+        ctx.arc(
+          point.x,
+          point.y,
+          isSelected ? radius + 0.9 : radius,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    let frame = 0;
+    if (reduced) {
+      draw();
+    } else {
+      const loop = () => {
+        draw();
+        frame = window.requestAnimationFrame(loop);
+      };
+      frame = window.requestAnimationFrame(loop);
+    }
+    return () => window.cancelAnimationFrame(frame);
+  }, [placed, positions, size.width, contentHeight]);
+
+  const hits = useMemo(() => matchingIds(placed, query), [placed, query]);
+  const filtering = query.trim().length > 0;
+
+  return (
+    <div className={styles.treeHost} ref={hostRef}>
+      <div className={styles.treeStage} style={{ height: `${contentHeight}px` }}>
+        <canvas
+          ref={canvasRef}
+          className={styles.treeCanvas}
+          aria-hidden="true"
+        />
+        <div
+          className={styles.treeLabels}
+          role={ariaLabel ? "tree" : undefined}
+          aria-label={ariaLabel}
+        >
+          {placed.map((item) => {
+            const point = positions.get(item.node.id);
+            if (!point) return null;
+            const dim = filtering && !hits.has(item.node.id);
+            return (
+              <button
+                key={item.node.id}
+                type="button"
+                className={cx(
+                  styles.treeLabel,
+                  item.childIds.length > 0 && styles.treeLabelParent,
+                  item.node.id === selectedId && styles.treeLabelSelected,
+                  dim && styles.treeLabelDim,
+                )}
+                style={{ left: `${point.x + 9}px`, top: `${point.y}px` }}
+                onClick={() => onSelect(item.node.id)}
+                title={item.node.meta ?? item.node.name}
+              >
+                <span className={styles.treeLabelName}>{item.node.name}</span>
+                {item.node.meta ? (
+                  <span className={styles.treeLabelMeta}>{item.node.meta}</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
