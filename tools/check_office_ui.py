@@ -10,6 +10,8 @@ for. Six assertions, each of them about a defect that really happened:
 4. one status marker with icon+text — no antd preset capsules for a status
 5. no ellipsis truncation         — a long reason must be readable to the end
 6. no antd Skeleton               — the skeleton has one owner (components/Skeleton)
+7. no hard coded label width      — the tree label width comes from the layout,
+                                     a fixed pixel value makes two columns collide
 
 Usage:
     python tools/check_office_ui.py [--root <office dir>] [--json]
@@ -204,6 +206,61 @@ def check_no_antd_skeleton(root: Path) -> list[Violation]:
     return out
 
 
+def check_no_hardcoded_label_width(root: Path) -> list[Violation]:
+    """
+    A fixed pixel width for the tree label is the bug that made two columns
+    of the tree write over each other in a narrow pane. The width has to be
+    measured from the text, so it cannot live in the stylesheet.
+    """
+    out: list[Violation] = []
+    for path in _source_files(root):
+        if path.suffix not in {".less", ".css"}:
+            continue
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        inside = False
+        for index, line in enumerate(lines, start=1):
+            if not inside and re.search(
+                r"^\s*\.treeLabel[A-Za-z0-9_-]*\s*[,{]", line
+            ):
+                inside = True
+            if not inside:
+                continue
+            if re.search(r"max-width\s*:\s*\d+(?:\.\d+)?px", line):
+                out.append(
+                    Violation(
+                        "no-hardcoded-label-width",
+                        _rel(root, path),
+                        index,
+                        "the tree label width is a fixed pixel value — the layout "
+                        "must measure the label",
+                    )
+                )
+            if "}" in line:
+                inside = False
+    tree = root / "components" / "RuleTree.tsx"
+    if not tree.exists():
+        out.append(
+            Violation(
+                "no-hardcoded-label-width",
+                "components/RuleTree.tsx",
+                0,
+                "the tree layout owner is missing",
+            )
+        )
+    else:
+        text = tree.read_text(encoding="utf-8", errors="replace")
+        if "LABEL_NAME_MAX" not in text or "maxWidth" not in text:
+            out.append(
+                Violation(
+                    "no-hardcoded-label-width",
+                    "components/RuleTree.tsx",
+                    0,
+                    "the tree label width is not measured by the layout",
+                )
+            )
+    return out
+
+
 CHECKS = (
     ("no-hardcoded-token-fallback", check_no_hardcoded_token_fallback),
     ("no-antd-empty", check_no_antd_empty),
@@ -211,6 +268,7 @@ CHECKS = (
     ("status-marker", check_status_marker),
     ("no-ellipsis-truncation", check_no_ellipsis_truncation),
     ("no-antd-skeleton", check_no_antd_skeleton),
+    ("no-hardcoded-label-width", check_no_hardcoded_label_width),
 )
 
 
@@ -253,6 +311,11 @@ MUTATIONS: tuple[tuple[str, str, str], ...] = (
         "no-antd-skeleton",
         "index.tsx",
         'import { Skeleton } from "antd";\n',
+    ),
+    (
+        "no-hardcoded-label-width",
+        "index.module.less",
+        ".treeLabel { max-width: 260px; }\n",
     ),
 )
 
@@ -328,7 +391,7 @@ def main() -> int:
                     f"  [{violation.check}] {violation.file}:{violation.line} — {violation.message}"
                 )
         else:
-            print("office UI check: 6 assertions, 0 violations")
+            print(f"office UI check: {len(CHECKS)} assertions, 0 violations")
     return 1 if violations else 0
 
 

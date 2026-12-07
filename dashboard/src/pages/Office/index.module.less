@@ -12,7 +12,7 @@
   --office-accent: var(--fn-accent);
 
   display: grid;
-  grid-template-columns: minmax(320px, 38%) 1fr;
+  grid-template-columns: minmax(320px, 42%) 1fr;
   /* One screen: the tree and the panel scroll on their own, the page does not
      scroll. A viewport height keeps the workbench the same size whatever the
      panel content is (the panel would otherwise stretch the whole page). */
@@ -100,7 +100,6 @@
   flex-direction: row;
   align-items: baseline;
   gap: 6px;
-  max-width: 260px;
   padding: 2px 5px;
   border: 0;
   border-radius: var(--fn-radius-sm);
@@ -143,7 +142,6 @@
 .treeLabelName {
   white-space: normal;
   word-break: break-word;
-  max-width: 150px;
 }
 
 .treeLabelMeta {

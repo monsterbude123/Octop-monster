@@ -55,19 +55,33 @@ const PAD_X = 38;
 const PAD_Y = 34;
 const MIN_ROW = 32;
 const MAX_ROW = 54;
+/** The name wraps inside this width — a long name becomes two lines. */
+const LABEL_NAME_MAX = 140;
+/** The button's own horizontal padding. */
+const LABEL_PAD = 10;
+/** The label starts this far to the right of the node it belongs to. */
+const LABEL_OFFSET = 9;
+/**
+ * Clearance between the end of one column's label and the dot of the next
+ * column. A column is never narrower than its own label, so labels of two
+ * columns can never collide — the pane scrolls instead of overlapping.
+ */
+const COLUMN_GAP = 12;
+/** Slack for the difference between the measured text and the rendered text. */
+const FONT_SLACK = 6;
 const LABEL_FONT =
   '11px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 
 /** Off-screen measuring context — the column width follows the text. */
 let measureContext: CanvasRenderingContext2D | null = null;
-function measureText(text: string): number {
+function measureText(text: string, font: string = LABEL_FONT): number {
   if (typeof document === "undefined") return text.length * 6.6;
   if (!measureContext) {
     const canvas = document.createElement("canvas");
     measureContext = canvas.getContext("2d");
   }
   if (!measureContext) return text.length * 6.6;
-  measureContext.font = LABEL_FONT;
+  measureContext.font = font;
   return measureContext.measureText(text).width;
 }
 
@@ -152,6 +166,9 @@ export default function RuleTree({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  // The label is measured with the font it is rendered with, otherwise the
+  // measurement and the rendering disagree and the pane scrolls for nothing.
+  const [labelFont, setLabelFont] = useState(LABEL_FONT);
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const queryRef = useRef(query);
@@ -166,19 +183,29 @@ export default function RuleTree({
       setSize({ width: 480, height: 600 });
       return;
     }
-    const observer = new ResizeObserver(() => {
+    const readFont = () => {
+      const family = window
+        .getComputedStyle(host)
+        .getPropertyValue("--fn-font-mono")
+        .trim();
+      setLabelFont(family ? `11px ${family}` : LABEL_FONT);
+    };
+    // The pane is measured by its content width: the scrollbar is not part
+    // of the room the tree may use, counting it makes the tree overflow.
+    const measure = () => {
       const rect = host.getBoundingClientRect();
-      setSize({
-        width: Math.max(0, rect.width),
+      return {
+        width: Math.max(0, host.clientWidth || rect.width),
         height: Math.max(0, rect.height),
-      });
+      };
+    };
+    const observer = new ResizeObserver(() => {
+      readFont();
+      setSize(measure());
     });
     observer.observe(host);
-    const rect = host.getBoundingClientRect();
-    setSize({
-      width: Math.max(0, rect.width),
-      height: Math.max(0, rect.height),
-    });
+    readFont();
+    setSize(measure());
     return () => observer.disconnect();
   }, []);
 
@@ -190,14 +217,31 @@ export default function RuleTree({
     // layout, otherwise every label would collapse onto the same spot.
     const paneWidth = size.width > 0 ? size.width : 480;
     const paneHeight = size.height > 0 ? size.height : 600;
-    if (placed.length === 0) return { map, contentHeight: paneHeight };
+    if (placed.length === 0) {
+      return {
+        map,
+        contentHeight: paneHeight,
+        stageWidth: paneWidth,
+        labelMax: [] as number[],
+      };
+    }
 
     const leaves = Math.max(
       1,
       placed.filter((item) => item.childIds.length === 0).length,
     );
+    // A long name wraps; the row has to be tall enough for the wrapped label,
+    // otherwise two rows would write over each other.
+    const labelLines = placed.reduce((acc, item) => {
+      const lines = Math.max(
+        1,
+        Math.ceil(measureText(item.node.name, labelFont) / LABEL_NAME_MAX),
+      );
+      return Math.max(acc, lines);
+    }, 1);
     const rowHeight = Math.max(
       MIN_ROW,
+      labelLines * 15 + 6,
       Math.min(MAX_ROW, (paneHeight - PAD_Y * 2) / leaves),
     );
 
@@ -219,44 +263,62 @@ export default function RuleTree({
     for (const node of nodes) assign(node);
 
     const maxDepth = placed.reduce((acc, item) => Math.max(acc, item.depth), 0);
-    const columnWidth: number[] = [];
+    // The label is the unit of measurement: a column is as wide as its widest
+    // label, so two columns can never write over each other.
+    const labelContent: number[] = [];
     for (let depth = 0; depth <= maxDepth; depth += 1) {
       let width = 0;
       for (const item of placed) {
         if (item.depth !== depth) continue;
-        width = Math.max(width, measureText(item.node.name));
+        const nameWidth = Math.min(
+          measureText(item.node.name, labelFont),
+          LABEL_NAME_MAX,
+        );
+        const metaWidth = item.node.meta
+          ? measureText(item.node.meta, labelFont) + 6
+          : 0;
+        width = Math.max(width, nameWidth + metaWidth);
       }
-      columnWidth[depth] = Math.max(70, Math.min(180, width + 26));
+      labelContent[depth] = width;
     }
-    const total = columnWidth.reduce((acc, width) => acc + width, 0);
+    const columnGap = labelContent.map(
+      (width) => width + FONT_SLACK + LABEL_PAD + COLUMN_GAP,
+    );
+    const total = columnGap.reduce((acc, width) => acc + width, 0);
     const available = paneWidth - PAD_X - 24;
+    // Spare room is shared out as breathing space between the columns. When
+    // the tree is wider than the pane nothing is squeezed — the pane scrolls.
+    const extra =
+      total <= available ? (available - total) / columnGap.length : 0;
     const columns: number[] = [];
     let cursor = PAD_X;
-    if (total <= available) {
-      const extra = (available - total) / columnWidth.length;
-      for (let depth = 0; depth <= maxDepth; depth += 1) {
-        columns[depth] = cursor;
-        cursor += columnWidth[depth] + extra;
-      }
-    } else {
-      const scale = available / total;
-      for (let depth = 0; depth <= maxDepth; depth += 1) {
-        columns[depth] = cursor;
-        cursor += columnWidth[depth] * scale;
-      }
+    for (let depth = 0; depth <= maxDepth; depth += 1) {
+      columns[depth] = cursor;
+      cursor += columnGap[depth] + extra;
     }
     for (const item of placed) {
       const point = map.get(item.node.id);
       if (point) point.x = columns[item.depth] ?? PAD_X;
     }
+    const stageWidth = Math.max(
+      paneWidth,
+      PAD_X + total + columnGap.length * extra + 24,
+    );
     // The stage is as tall as the tree needs: the pane scrolls when the tree
     // is bigger than the window, the tree never gets cut off silently.
     const contentHeight = PAD_Y * 2 + leaves * rowHeight;
-    return { map, contentHeight };
-  }, [nodes, placed, size.width, size.height]);
+    return {
+      map,
+      contentHeight,
+      stageWidth,
+      labelMax: labelContent.map((width) => width + LABEL_PAD),
+    };
+  }, [nodes, placed, size.width, size.height, labelFont]);
 
   const positions = layout.map;
   const contentHeight = layout.contentHeight;
+  const stageWidth = layout.stageWidth;
+  const labelMax = layout.labelMax;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -266,7 +328,9 @@ export default function RuleTree({
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = size.width > 0 ? size.width : 480;
+    // The canvas is as wide as the stage — when the tree is wider than the
+    // pane the pane scrolls, the drawing is never cut in half.
+    const width = stageWidth;
     const height = contentHeight;
     if (width <= 0 || height <= 0) return;
     canvas.width = Math.round(width * dpr);
@@ -457,14 +521,17 @@ export default function RuleTree({
       frame = window.requestAnimationFrame(loop);
     }
     return () => window.cancelAnimationFrame(frame);
-  }, [placed, positions, size.width, contentHeight]);
+  }, [placed, positions, stageWidth, contentHeight]);
 
   const hits = useMemo(() => matchingIds(placed, query), [placed, query]);
   const filtering = query.trim().length > 0;
 
   return (
     <div className={styles.treeHost} ref={hostRef}>
-      <div className={styles.treeStage} style={{ height: `${contentHeight}px` }}>
+      <div
+        className={styles.treeStage}
+        style={{ height: `${contentHeight}px`, width: `${stageWidth}px` }}
+      >
         <canvas
           ref={canvasRef}
           className={styles.treeCanvas}
@@ -489,11 +556,20 @@ export default function RuleTree({
                   item.node.id === selectedId && styles.treeLabelSelected,
                   dim && styles.treeLabelDim,
                 )}
-                style={{ left: `${point.x + 9}px`, top: `${point.y}px` }}
+                style={{
+                  left: `${point.x + LABEL_OFFSET}px`,
+                  top: `${point.y}px`,
+                  maxWidth: `${labelMax[item.depth] ?? 260}px`,
+                }}
                 onClick={() => onSelect(item.node.id)}
                 title={item.node.meta ?? item.node.name}
               >
-                <span className={styles.treeLabelName}>{item.node.name}</span>
+                <span
+                  className={styles.treeLabelName}
+                  style={{ maxWidth: `${LABEL_NAME_MAX}px` }}
+                >
+                  {item.node.name}
+                </span>
                 {item.node.meta ? (
                   <span className={styles.treeLabelMeta}>{item.node.meta}</span>
                 ) : null}
