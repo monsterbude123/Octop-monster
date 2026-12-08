@@ -286,6 +286,77 @@ describe("office tree views", () => {
   });
 });
 
+describe("office tree — the reader opens the tree", () => {
+  const tree: TreeNode[] = [
+    {
+      id: "root",
+      name: "办公区",
+      kind: "root",
+      children: [
+        {
+          id: "group:rules",
+          name: "规则",
+          kind: "dir",
+          children: [
+            { id: "rule:1", name: "交付纪律", kind: "rule", meta: "v3" },
+          ],
+        },
+      ],
+    },
+  ];
+
+  it("opens a folder when the reader clicks its name, not only its chevron", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<RuleTree nodes={tree} selectedId={null} onSelect={onSelect} />);
+    expect(screen.getByText("交付纪律")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /规则/ }));
+
+    // the label selects the node ...
+    expect(onSelect).toHaveBeenCalledWith("group:rules");
+    // ... and it opens the folder
+    expect(screen.queryByText("交付纪律")).toBeNull();
+
+    // and the second click opens it again — the folder is not a one-way door
+    await user.click(screen.getByRole("button", { name: /规则/ }));
+    expect(screen.getByText("交付纪律")).toBeTruthy();
+  });
+
+  it("reveals the branch of a node that got selected", () => {
+    const { rerender } = render(
+      <RuleTree
+        nodes={tree}
+        selectedId={null}
+        onSelect={() => {}}
+        foldCommand={{ action: "collapse", seq: 1 }}
+      />,
+    );
+    expect(screen.queryByText("交付纪律")).toBeNull();
+
+    rerender(
+      <RuleTree
+        nodes={tree}
+        selectedId="rule:1"
+        onSelect={() => {}}
+        foldCommand={{ action: "collapse", seq: 1 }}
+      />,
+    );
+    // the selected node is inside a folded branch — the branch opens
+    expect(screen.getByText("交付纪律")).toBeTruthy();
+  });
+
+  it("indents a child under its parent instead of pushing it to the far edge", () => {
+    render(<RuleTree nodes={tree} selectedId={null} onSelect={() => {}} />);
+    const parent = screen.getByRole("button", { name: /办公区/ });
+    const child = screen.getByRole("button", { name: /规则/ });
+    const parentLeft = parseFloat((parent as HTMLElement).style.left);
+    const childLeft = parseFloat((child as HTMLElement).style.left);
+    // one level = one indent, not one column of the pane
+    expect(childLeft - parentLeft).toBe(18);
+  });
+});
+
 describe("office approval scope", () => {
   it("collects the rules under the selected node", () => {
     const tree: TreeNode[] = [

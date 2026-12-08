@@ -20,7 +20,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Alert, Button, Input, Modal, Select } from "antd";
 import { message } from "@/utils/antdMessage";
 import PageShell from "../../layouts/PageShell";
@@ -35,7 +35,10 @@ import type {
   OfficeRuleScope,
   OfficeRuleSpec,
 } from "../../api/types/officeRules";
-import type { SkillPackage } from "../../api/types/skillPackage";
+import type {
+  SkillPackage,
+  SkillPackageDetail,
+} from "../../api/types/skillPackage";
 import { useAgent } from "../../context/AgentContext";
 import ApprovalPanel from "./components/ApprovalPanel";
 import { canSubmit } from "./components/approval";
@@ -53,7 +56,12 @@ import {
   nodePath,
   ruleIdsUnder,
 } from "./components/officeTree";
-import { scopeLabel } from "./components/labels";
+import {
+  copyPolicyLabel,
+  formatDate,
+  scopeLabel,
+  visibilityLabel,
+} from "./components/labels";
 import styles from "./index.module.less";
 
 type OfficeTab = "overview" | "pending";
@@ -69,11 +77,21 @@ const SCOPE_OPTIONS: { value: OfficeRuleScope; label: string }[] = [
 export default function OfficePage() {
   const { t, i18n } = useTranslation();
   const { agents } = useAgent();
+  const navigate = useNavigate();
   const [tab, setTab] = useState<OfficeTab>("overview");
   const [health, setHealth] = useState<OctopHealth | null>(null);
   const [rules, setRules] = useState<OfficeRuleSpec[]>([]);
   const [projections, setProjections] = useState<OfficeRuleProjection[]>([]);
   const [packages, setPackages] = useState<SkillPackage[]>([]);
+  /**
+   * The detail of the selected skill package. The list endpoint only says
+   * "this package has 6 skills" — the detail endpoint says which six, and
+   * that is the only answer to "what is this thing".
+   */
+  const [pkgDetail, setPkgDetail] = useState<SkillPackageDetail | null>(null);
+  const [pkgLoading, setPkgLoading] = useState(false);
+  const [pkgError, setPkgError] = useState<string | null>(null);
+  const [pkgReload, setPkgReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>("office");
@@ -155,6 +173,41 @@ export default function OfficePage() {
     const ruleId = selectedNode.id.slice("rule:".length);
     return rules.find((rule) => rule.rule_id === ruleId) ?? null;
   }, [rules, selectedNode]);
+
+  /** The skill package the reader selected — its detail loads on demand. */
+  const selectedPkgId = useMemo(() => {
+    if (!selectedNode || !selectedNode.id.startsWith("pkg:")) return null;
+    return selectedNode.id.slice("pkg:".length);
+  }, [selectedNode]);
+
+  useEffect(() => {
+    if (!selectedPkgId) {
+      setPkgDetail(null);
+      setPkgError(null);
+      setPkgLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPkgLoading(true);
+    skillPackagesApi
+      .get(selectedPkgId)
+      .then((detail) => {
+        if (cancelled) return;
+        setPkgDetail(detail);
+        setPkgError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setPkgDetail(null);
+        setPkgError(String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setPkgLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedPkgId, pkgReload]);
 
   const run = useCallback(async (task: () => Promise<void>) => {
     setBusy(true);
@@ -529,7 +582,7 @@ export default function OfficePage() {
 
     if (id.startsWith("pkg:")) {
       const pkgId = id.slice("pkg:".length);
-      const pkg = packages.find((item) => item.id === pkgId);
+      const pkg = packages.find((item) => item.id === pkgId) ?? pkgDetail;
       if (!pkg) {
         return (
           <EmptyState
@@ -538,12 +591,14 @@ export default function OfficePage() {
           />
         );
       }
-      const mounted = agents.filter((agent) =>
-        (agent.skill_package_ids ?? []).includes(pkg.id),
-      ).length;
+      const mountedAgents = agents.filter((agent) =>
+        (agent.skill_package_ids ?? []).includes(pkgId),
+      );
+      const skills = pkgDetail?.skills ?? [];
       return (
         <PanelShell
           title={pkg.name}
+          lead={pkg.description || undefined}
           facts={
             <FactGrid
               items={[
@@ -552,13 +607,15 @@ export default function OfficePage() {
                   value: pkg.skill_count,
                 },
                 {
-                  label: t("office.skills.mountStatus", "挂载状态"),
+                  label: t("office.pkg.creator", "创建者"),
                   value:
-                    mounted > 0
-                      ? t("office.skills.mounted", "已挂载 {{n}} 个 bot", {
-                          n: mounted,
-                        })
-                      : t("office.skills.unmounted", "未挂载"),
+                    pkg.creator_display_name ??
+                    pkg.creator_username ??
+                    pkg.created_by,
+                },
+                {
+                  label: t("office.pkg.visibility", "可见性"),
+                  value: visibilityLabel(pkg.visibility, t),
                 },
                 {
                   label: t("office.assets.shared", "共享"),
@@ -566,10 +623,81 @@ export default function OfficePage() {
                     ? t("office.assets.yes", "是")
                     : t("office.assets.no", "否"),
                 },
+                {
+                  label: t("office.pkg.copyPolicy", "复制策略"),
+                  value: copyPolicyLabel(pkg.copy_policy, t),
+                },
+                {
+                  label: t("office.pkg.updatedAt", "更新时间"),
+                  value: formatDate(pkg.updated_at),
+                },
+                {
+                  label: t("office.skills.mountStatus", "挂载状态"),
+                  value:
+                    mountedAgents.length > 0
+                      ? t("office.skills.mounted", "已挂载 {{n}} 个 bot", {
+                          n: mountedAgents.length,
+                        })
+                      : t("office.skills.unmounted", "未挂载"),
+                },
               ]}
             />
           }
-        />
+        >
+          {pkgLoading ? <ListSkeleton rows={3} /> : null}
+          {pkgError ? (
+            <Alert
+              type="error"
+              showIcon
+              message={t("office.pkg.loadFailed", "包详情加载失败")}
+              description={pkgError}
+              action={
+                <Button size="small" onClick={() => setPkgReload((n) => n + 1)}>
+                  {t("office.panel.retry", "重试")}
+                </Button>
+              }
+            />
+          ) : null}
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.pkg.skills", "包内 skill")}
+          </h3>
+          {skills.length === 0 ? (
+            <p className={styles.panelProse}>
+              {pkgLoading
+                ? ""
+                : t("office.pkg.noSkills", "这个包里还没有 skill")}
+            </p>
+          ) : (
+            <ul className={styles.panelList}>
+              {skills.map((skill) => (
+                <li key={skill.slug} className={styles.panelRow}>
+                  <span className={styles.panelRowTitle}>{skill.name}</span>
+                  <span className={styles.panelRowSlug}>{skill.slug}</span>
+                  {skill.description ? (
+                    <p className={styles.panelRowDesc}>{skill.description}</p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.pkg.mountedBots", "挂载它的 bot")}
+          </h3>
+          {mountedAgents.length === 0 ? (
+            <p className={styles.panelProse}>
+              {t("office.pkg.notMounted", "还没有 bot 挂载这个包")}
+            </p>
+          ) : (
+            <PanelList
+              items={mountedAgents.map((agent) => ({
+                id: `bot:${agent.agent_id}`,
+                name: agent.name,
+                meta: agent.state,
+              }))}
+              onSelect={setSelectedId}
+            />
+          )}
+        </PanelShell>
       );
     }
 
@@ -584,12 +712,42 @@ export default function OfficePage() {
           />
         );
       }
+      const ownRules = rules.filter(
+        (rule) => rule.scope === "agent" && rule.scope_key === agentId,
+      );
+      const mountedPackages = (agent.skill_package_ids ?? [])
+        .map((mountedId) => packages.find((item) => item.id === mountedId))
+        .filter((item): item is SkillPackage => Boolean(item));
       return (
         <PanelShell
           title={agent.name}
+          lead={agent.description ?? undefined}
+          primary={{
+            label: t("office.roster.open", "进入"),
+            onClick: () =>
+              navigate(`/office/agents/${encodeURIComponent(agentId)}`),
+          }}
           facts={
             <FactGrid
               items={[
+                {
+                  label: t("office.bot.state", "状态"),
+                  value: agent.state,
+                },
+                {
+                  label: t("office.bot.model", "默认模型"),
+                  value: agent.default_model ?? "-",
+                },
+                {
+                  label: t("office.bot.owner", "归属"),
+                  value: agent.owner_username ?? "-",
+                },
+                {
+                  label: t("office.bot.shared", "共享"),
+                  value: agent.is_shared
+                    ? t("office.assets.yes", "是")
+                    : t("office.assets.no", "否"),
+                },
                 {
                   label: t("office.roster.workspace", "办公工作区"),
                   value:
@@ -597,22 +755,54 @@ export default function OfficePage() {
                     t("office.roster.workspaceUnknown", "未绑定工作区"),
                 },
                 {
-                  label: t("office.agent.own", "bot 级"),
-                  value: rules.filter(
-                    (rule) =>
-                      rule.scope === "agent" && rule.scope_key === agentId,
-                  ).length,
+                  label: t("office.bot.rules", "bot 级规则"),
+                  value: ownRules.length,
+                },
+                {
+                  label: t("office.bot.packages", "挂载 skill 包"),
+                  value: mountedPackages.length,
                 },
               ]}
             />
           }
         >
-          <Link
-            className={styles.panelLink}
-            to={`/office/agents/${encodeURIComponent(agentId)}`}
-          >
-            {t("office.roster.open", "进入")}
-          </Link>
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.bot.applicableRules", "适用规则")}
+          </h3>
+          {ownRules.length === 0 ? (
+            <p className={styles.panelProse}>
+              {t("office.agent.noRules", "没有适用规则")}
+            </p>
+          ) : (
+            <PanelList
+              items={ownRules.map((rule) => ({
+                id: `rule:${rule.rule_id}`,
+                name: rule.title || t("office.rule.untitled", "未命名规范"),
+                meta: rule.status,
+              }))}
+              onSelect={setSelectedId}
+            />
+          )}
+          <h3 className={styles.panelSectionTitle}>
+            {t("office.bot.mountedPackages", "挂载的 skill 包")}
+          </h3>
+          {mountedPackages.length === 0 ? (
+            <p className={styles.panelProse}>
+              {t("office.bot.noPackages", "这个 bot 没有挂全局 skill 包")}
+            </p>
+          ) : (
+            <PanelList
+              items={mountedPackages.map((pkg) => ({
+                id: `pkg:${pkg.id}`,
+                name: pkg.name,
+                meta: `${pkg.skill_count} ${t(
+                  "office.tree.unitSkills",
+                  "个 skill",
+                )}`,
+              }))}
+              onSelect={setSelectedId}
+            />
+          )}
         </PanelShell>
       );
     }

@@ -71,6 +71,57 @@ export function projectionStateLabel(
 }
 
 /**
+ * 后端的时间戳是秒级 Unix 时间戳（字符串或数字），显示成人读的日期。
+ *
+ * 界面上出现裸时间戳（1796657315）不是「简洁」，是没人能读。
+ */
+export function formatDate(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "-";
+  const raw = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(raw)) return String(value);
+  // 秒级乘 1000；已经是毫秒的就不动
+  const ms = raw > 1e12 ? raw : raw * 1000;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toISOString().slice(0, 10);
+}
+
+/** 可见性：谁能看到这个 skill 包。 */
+export function visibilityLabel(
+  visibility: "all" | "groups" | "owner" | undefined,
+  t: Translate,
+): string {
+  switch (visibility) {
+    case "all":
+      return t("office.pkg.visibilityAll", "全员");
+    case "groups":
+      return t("office.pkg.visibilityGroups", "指定分组");
+    case "owner":
+      return t("office.pkg.visibilityOwner", "仅自己");
+    default:
+      return t("office.pkg.visibilityUnknown", "未声明");
+  }
+}
+
+/** 复制策略：别人能不能把这个包复制走。 */
+export function copyPolicyLabel(
+  policy: "snapshot" | "lock" | "deny" | undefined,
+  t: Translate,
+): string {
+  switch (policy) {
+    case "snapshot":
+      return t("office.pkg.policySnapshot", "快照");
+    case "lock":
+      return t("office.pkg.policyLock", "锁定");
+    case "deny":
+      return t("office.pkg.policyDeny", "禁止");
+    default:
+      return t("office.pkg.policyUnknown", "未声明");
+  }
+}
+
+/**
  * The worst state of a projection ledger — a rule with one failed target is
  * **not** effective everywhere, and the panel has to say so.
  */

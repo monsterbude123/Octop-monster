@@ -8973,6 +8973,36 @@
     "saveHint": "修改后，采用「继承全局」的专家会自动采用新配置；已显式自定义相应项目的专家不受影响。"
   },
   "office": {
+    "pkg": {
+      "creator": "创建者",
+      "visibility": "可见性",
+      "copyPolicy": "复制策略",
+      "updatedAt": "更新时间",
+      "skills": "包内 skill",
+      "noSkills": "这个包里还没有 skill",
+      "mountedBots": "挂载它的 bot",
+      "notMounted": "还没有 bot 挂载这个包",
+      "loadFailed": "包详情加载失败",
+      "visibilityAll": "全员",
+      "visibilityGroups": "指定分组",
+      "visibilityOwner": "仅自己",
+      "visibilityUnknown": "未声明",
+      "policySnapshot": "快照",
+      "policyLock": "锁定",
+      "policyDeny": "禁止",
+      "policyUnknown": "未声明"
+    },
+    "bot": {
+      "state": "状态",
+      "model": "默认模型",
+      "owner": "归属",
+      "shared": "共享",
+      "rules": "bot 级规则",
+      "packages": "挂载 skill 包",
+      "applicableRules": "适用规则",
+      "mountedPackages": "挂载的 skill 包",
+      "noPackages": "这个 bot 没有挂全局 skill 包"
+    },
     "tree": {
       "title": "规则树",
       "search": "搜索文件 / 规则",

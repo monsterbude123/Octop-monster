@@ -8973,6 +8973,36 @@
     "saveHint": "Saving applies immediately to experts set to \"Inherit global\" without affecting experts with custom overrides."
   },
   "office": {
+    "pkg": {
+      "creator": "Creator",
+      "visibility": "Visibility",
+      "copyPolicy": "Copy policy",
+      "updatedAt": "Updated",
+      "skills": "Skills in this package",
+      "noSkills": "This package has no skill yet",
+      "mountedBots": "Bots mounting it",
+      "notMounted": "No bot mounts this package",
+      "loadFailed": "Failed to load the package",
+      "visibilityAll": "Everyone",
+      "visibilityGroups": "Selected groups",
+      "visibilityOwner": "Owner only",
+      "visibilityUnknown": "Not declared",
+      "policySnapshot": "Snapshot",
+      "policyLock": "Locked",
+      "policyDeny": "Denied",
+      "policyUnknown": "Not declared"
+    },
+    "bot": {
+      "state": "State",
+      "model": "Default model",
+      "owner": "Owner",
+      "shared": "Shared",
+      "rules": "Bot level rules",
+      "packages": "Mounted skill packages",
+      "applicableRules": "Applicable rules",
+      "mountedPackages": "Mounted skill packages",
+      "noPackages": "This bot mounts no global skill package"
+    },
     "tree": {
       "title": "Rule tree",
       "search": "Search files or rules",

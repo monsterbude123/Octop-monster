@@ -96,13 +96,13 @@ const LABEL_PAD = 10;
 /** The label starts this far to the right of the node it belongs to. */
 const LABEL_OFFSET = 9;
 /**
- * Clearance between the end of one column's label and the dot of the next
- * column. A column is never narrower than its own label, so labels of two
- * columns can never collide — the pane scrolls instead of overlapping.
+ * The indent of one tree level.
+ *
+ * A file tree indents its children under their parent. It does not push the
+ * leaves into the next column of the pane: a leaf that sits 800px away from
+ * its parent does not read as a child of it, and the tree becomes a slope.
  */
-const COLUMN_GAP = 12;
-/** Slack for the difference between the measured text and the rendered text. */
-const FONT_SLACK = 6;
+const INDENT = 18;
 const LABEL_FONT =
   '11px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace';
 
@@ -282,7 +282,58 @@ export default function RuleTree({
       ),
     [original],
   );
+  /**
+   * The label of a parent opens and closes it.
+   *
+   * The fold toggle lives on an 18px dot beside the node — a reader who
+   * clicks the name of a folder expects the folder to open, not to be
+   * selected and nothing else. Clicking the label selects the node and, if
+   * it has children, opens it.
+   *
+   * The children are counted in the **original** tree: a folded node has no
+   * children left in the visible tree, so asking it would make the second
+   * click do nothing — the folder could be closed but never opened again.
+   */
+  const handleLabelClick = useCallback(
+    (item: Placed) => {
+      onSelect(item.node.id);
+      if (expandable.has(item.node.id)) toggle(item.node.id);
+    },
+    [expandable, onSelect, toggle],
+  );
+
   const visibleNodes = useMemo(() => foldTree(nodes, folded), [nodes, folded]);
+
+  /**
+   * A selected node has to be visible: when the reader picks a node inside
+   * a folded branch, the branch opens. Otherwise the tree and the panel
+   * disagree about what is selected.
+   */
+  const revealAncestors = useCallback(
+    (id: string | null) => {
+      if (!id) return;
+      const chain: string[] = [];
+      let parent = original.find((p) => p.node.id === id)?.parentId ?? null;
+      while (parent) {
+        chain.push(parent);
+        parent = original.find((p) => p.node.id === parent)?.parentId ?? null;
+      }
+      if (chain.length === 0) return;
+      setFolded((prev) => {
+        const next = new Set(prev);
+        let changed = false;
+        for (const item of chain) {
+          if (next.delete(item)) changed = true;
+        }
+        return changed ? next : prev;
+      });
+    },
+    [original],
+  );
+
+  useEffect(() => {
+    revealAncestors(selectedId);
+  }, [revealAncestors, selectedId]);
   const placed = useMemo(() => flatten(visibleNodes), [visibleNodes]);
   /** The list view shows every node, so it reads from the unfolded tree. */
   const listHits = useMemo(
@@ -317,7 +368,7 @@ export default function RuleTree({
         map,
         contentHeight: paneHeight,
         stageWidth: paneWidth,
-        labelMax: [] as number[],
+        labelMax: 260,
       };
     }
 
@@ -335,61 +386,39 @@ export default function RuleTree({
       labelLines * 15 + 6,
       Math.min(MAX_ROW, (paneHeight - PAD_Y * 2) / placed.length),
     );
+    // One row per node, one indent per level: a child sits under its
+    // parent. The rows are still in document order.
+    const maxDepth = placed.reduce((acc, item) => Math.max(acc, item.depth), 0);
     placed.forEach((item, index) => {
-      map.set(item.node.id, { x: 0, y: PAD_Y + index * rowHeight });
+      map.set(item.node.id, {
+        x: PAD_X + item.depth * INDENT,
+        y: PAD_Y + index * rowHeight,
+      });
     });
 
-    const maxDepth = placed.reduce((acc, item) => Math.max(acc, item.depth), 0);
-    // The label is the unit of measurement: a column is as wide as its widest
-    // label, so two columns can never write over each other.
-    const labelContent: number[] = [];
-    for (let depth = 0; depth <= maxDepth; depth += 1) {
-      let width = 0;
-      for (const item of placed) {
-        if (item.depth !== depth) continue;
-        const nameWidth = Math.min(
-          measureText(item.node.name, labelFont),
-          LABEL_NAME_MAX,
-        );
-        const metaWidth = item.node.meta
-          ? measureText(item.node.meta, labelFont) + 6
-          : 0;
-        width = Math.max(width, nameWidth + metaWidth);
-      }
-      labelContent[depth] = width;
-    }
-    const columnGap = labelContent.map(
-      (width) => width + FONT_SLACK + LABEL_PAD + COLUMN_GAP,
-    );
-    const total = columnGap.reduce((acc, width) => acc + width, 0);
-    const available = paneWidth - PAD_X - 24;
-    // Spare room is shared out as breathing space between the columns. When
-    // the tree is wider than the pane nothing is squeezed — the pane scrolls.
-    const extra =
-      total <= available ? (available - total) / columnGap.length : 0;
-    const columns: number[] = [];
-    let cursor = PAD_X;
-    for (let depth = 0; depth <= maxDepth; depth += 1) {
-      columns[depth] = cursor;
-      cursor += columnGap[depth] + extra;
-    }
+    // The label is the unit of measurement: the widest label of the tree
+    // decides how far the stage reaches.
+    let widest = 0;
     for (const item of placed) {
-      const point = map.get(item.node.id);
-      if (point) point.x = columns[item.depth] ?? PAD_X;
+      const nameWidth = Math.min(
+        measureText(item.node.name, labelFont),
+        LABEL_NAME_MAX,
+      );
+      const metaWidth = item.node.meta
+        ? measureText(item.node.meta, labelFont) + 6
+        : 0;
+      widest = Math.max(widest, nameWidth + metaWidth);
     }
+    const labelMax = widest + LABEL_PAD;
+
     const stageWidth = Math.max(
       paneWidth,
-      PAD_X + total + columnGap.length * extra + 24,
+      PAD_X + maxDepth * INDENT + LABEL_OFFSET + labelMax + 24,
     );
     // The stage is as tall as the tree needs: the pane scrolls when the tree
     // is bigger than the window, the tree never gets cut off silently.
     const contentHeight = PAD_Y * 2 + placed.length * rowHeight;
-    return {
-      map,
-      contentHeight,
-      stageWidth,
-      labelMax: labelContent.map((width) => width + LABEL_PAD),
-    };
+    return { map, contentHeight, stageWidth, labelMax };
   }, [placed, size.width, size.height, labelFont]);
 
   const positions = layout.map;
@@ -636,7 +665,7 @@ export default function RuleTree({
                   styles.treeListRow,
                   isSelected && styles.treeListRowSelected,
                 )}
-                style={{ paddingLeft: `${item.depth * 14}px` }}
+                style={{ paddingLeft: `${item.depth * INDENT}px` }}
               >
                 <button
                   type="button"
@@ -711,16 +740,16 @@ export default function RuleTree({
                     type="button"
                     className={cx(
                       styles.treeLabel,
-                      item.childIds.length > 0 && styles.treeLabelParent,
+                      expandable.has(item.node.id) && styles.treeLabelParent,
                       item.node.id === selectedId && styles.treeLabelSelected,
                       dim && styles.treeLabelDim,
                     )}
                     style={{
                       left: `${point.x + LABEL_OFFSET}px`,
                       top: `${point.y}px`,
-                      maxWidth: `${labelMax[item.depth] ?? 260}px`,
+                      maxWidth: `${labelMax}px`,
                     }}
-                    onClick={() => onSelect(item.node.id)}
+                    onClick={() => handleLabelClick(item)}
                     title={item.node.meta ?? item.node.name}
                   >
                     <span

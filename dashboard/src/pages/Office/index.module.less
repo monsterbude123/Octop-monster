@@ -410,6 +410,41 @@
   color: var(--fn-text-tertiary);
 }
 
+/*
+ * A row that is content, not a control: no pointer, no hover.
+ *
+ * It stacks instead of sitting side by side: a long description next to a
+ * name squeezes the name into one character per line (flex's min-width
+ * floor), which looks like a broken page rather than a long text.
+ */
+.panelRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  font-size: 13px;
+  color: var(--fn-text-primary);
+}
+
+.panelRowTitle {
+  color: var(--fn-text-primary);
+}
+
+.panelRowSlug {
+  font-family: var(--fn-font-mono);
+  font-size: 11px;
+  color: var(--fn-text-tertiary);
+}
+
+.panelRowDesc {
+  margin: 2px 0 0;
+  max-width: 68ch;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--fn-text-secondary);
+  word-break: break-word;
+}
+
 // --- 状态标记 ---------------------------------------------------------------
 
 .statusChip {
@@ -472,10 +507,14 @@
 }
 
 .panelLinkMeta {
-  flex: none;
+  /* the meta may shrink and wrap — the name never does */
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 11px;
   font-family: var(--fn-font-mono);
   color: var(--fn-text-tertiary);
+  text-align: right;
+  word-break: break-word;
 }
 
 // --- 右面板骨架 ------------------------------------------------------------

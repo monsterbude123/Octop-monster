@@ -2,22 +2,24 @@
 
 The office pages are the only self-built interface family of this product,
 so their rules are machine checked instead of being written down and hoped
-for. Six assertions, each of them about a defect that really happened:
+for. Every assertion is about a defect that really happened:
 
-1. no hard coded token fallback   — `var(--fn-x, #hex)` bypasses the theme
-2. no antd Empty                  — the empty state has one owner (EmptyState)
-3. no raw pre element             — rule text goes through the Markdown owner
-4. one status marker with icon+text — no antd preset capsules for a status
-5. no ellipsis truncation         — a long reason must be readable to the end
-6. no antd Skeleton               — the skeleton has one owner (components/Skeleton)
-7. no hard coded label width      — the tree label width comes from the layout
-8. no silent load failure         — a failed load must be reported, not read as empty
-9. no midpoint tree order         — the rows of the tree are in document order
-10. approval single owner          — the review action has one owner
-11. panel facts first              — the panel starts with the node, not buttons
+1.  no hard coded token fallback    — a hard coded colour survives a theme switch
+2.  no antd Empty                   — the empty state has one owner (EmptyState)
+3.  no raw pre element              — rule text goes through the Markdown owner
+4.  one status marker with icon+text — no antd preset capsules for a status
+5.  no ellipsis truncation          — a long reason must be readable to the end
+6.  no antd Skeleton                — the skeleton has one owner (components/Skeleton)
+7.  no hard coded label width       — the tree label width comes from the layout
+8.  no silent load failure          — a failed load must be reported, not read as empty
+9.  no midpoint tree order          — the rows of the tree are in document order
+10. approval single owner           — the review action has one owner
+11. panel facts first               — the panel starts with the node, not buttons
 12. review state machine            — the review buttons follow the backend states
-7. no hard coded label width      — the tree label width comes from the layout,
-                                     a fixed pixel value makes two columns collide
+13. tree label opens the folder     — clicking a name opens it, not only the chevron
+14. tree indents by level           — the rows sit under their parent, not in a column
+15. package panel shows its content  — the panel answers "what is in this package"
+16. bot panel shows its attributes   — the panel answers "what is this bot"
 
 Usage:
     python tools/check_office_ui.py [--root <office dir>] [--json]
@@ -441,6 +443,259 @@ def check_review_state_machine(root: Path) -> list[Violation]:
     return out
 
 
+def check_tree_label_opens_folder(root: Path) -> list[Violation]:
+    """
+    The fold toggle lives on an 18px dot beside the node. A reader who
+    clicks the name of a folder expects the folder to open — before this
+    the label only selected the node, so the tree looked frozen.
+    """
+    out: list[Violation] = []
+    tree = root / "components" / "RuleTree.tsx"
+    if not tree.exists():
+        return [
+            Violation(
+                "tree-label-opens-folder",
+                "components/RuleTree.tsx",
+                0,
+                "the tree owner is missing",
+            )
+        ]
+    text = tree.read_text(encoding="utf-8", errors="replace")
+    if "handleLabelClick" not in text:
+        out.append(
+            Violation(
+                "tree-label-opens-folder",
+                "components/RuleTree.tsx",
+                0,
+                "the label of a folder does not open it — only the 18px "
+                "chevron does",
+            )
+        )
+    direct = len(
+        re.findall(r"onClick=\{\(\) => onSelect\(item\.node\.id\)\}", text)
+    )
+    if direct != 1:
+        out.append(
+            Violation(
+                "tree-label-opens-folder",
+                "components/RuleTree.tsx",
+                0,
+                "a label selects without opening the folder — the tree view "
+                "must go through handleLabelClick (the list row may select)",
+            )
+        )
+    return out
+
+
+def check_tree_indent_layout(root: Path) -> list[Violation]:
+    """
+    The tree used to give every depth its own column, so the root sat at
+    the left edge and the leaves were pushed 800px away — a slope, not a
+    tree. A file tree indents its children by one step per level.
+    """
+    out: list[Violation] = []
+    tree = root / "components" / "RuleTree.tsx"
+    if not tree.exists():
+        return [
+            Violation(
+                "tree-indent-layout",
+                "components/RuleTree.tsx",
+                0,
+                "the tree owner is missing",
+            )
+        ]
+    text = tree.read_text(encoding="utf-8", errors="replace")
+    if "depth * INDENT" not in text:
+        out.append(
+            Violation(
+                "tree-indent-layout",
+                "components/RuleTree.tsx",
+                0,
+                "the tree does not indent by level — a row must sit under "
+                "its parent",
+            )
+        )
+    if re.search(r"\bcolumns\[", text):
+        out.append(
+            Violation(
+                "tree-indent-layout",
+                "components/RuleTree.tsx",
+                0,
+                "the tree gives every depth its own column again — the leaves "
+                "fly to the far edge",
+            )
+        )
+    return out
+
+
+def check_package_panel_shows_content(root: Path) -> list[Violation]:
+    """
+    A skill package that shows "skill 数 6 / 挂载状态 / 共享" tells the
+    reader nothing about what the package holds. The detail endpoint is the
+    only place that knows which skills are inside — the panel has to ask.
+    """
+    out: list[Violation] = []
+    page = root / "index.tsx"
+    if not page.exists():
+        return [
+            Violation(
+                "package-panel-shows-content",
+                "index.tsx",
+                0,
+                "the office page is missing",
+            )
+        ]
+    text = page.read_text(encoding="utf-8", errors="replace")
+    for needle, message in (
+        (
+            ".get(selectedPkgId)",
+            "the package panel never loads the package detail",
+        ),
+        (
+            "pkgDetail?.skills",
+            "the package panel does not show the skills inside the package",
+        ),
+    ):
+        if needle not in text:
+            out.append(
+                Violation(
+                    "package-panel-shows-content",
+                    "index.tsx",
+                    0,
+                    message,
+                )
+            )
+    return out
+
+
+def check_bot_panel_shows_attributes(root: Path) -> list[Violation]:
+    """
+    The bot panel showed the workspace and a rule count — the record holds
+    the description, the state, the model and the owner. A panel that only
+    counts things gives the reader nothing to act on.
+    """
+    out: list[Violation] = []
+    page = root / "index.tsx"
+    if not page.exists():
+        return [
+            Violation(
+                "bot-panel-shows-attributes",
+                "index.tsx",
+                0,
+                "the office page is missing",
+            )
+        ]
+    text = page.read_text(encoding="utf-8", errors="replace")
+    for needle, message in (
+        (
+            "lead={agent.description ?? undefined}",
+            "the bot panel does not show what the bot is for",
+        ),
+        (
+            "value: agent.state",
+            "the bot panel does not show whether the bot runs",
+        ),
+        (
+            "value: agent.default_model",
+            "the bot panel does not show the model it uses",
+        ),
+        (
+            "value: agent.owner_username",
+            "the bot panel does not show who owns it",
+        ),
+    ):
+        if needle not in text:
+            out.append(
+                Violation(
+                    "bot-panel-shows-attributes",
+                    "index.tsx",
+                    0,
+                    message,
+                )
+            )
+    return out
+
+
+
+def check_panel_rows_do_not_squeeze(root: Path) -> list[Violation]:
+    """
+    A long description next to a name squeezes the name into one character
+    per line — flex gives the text item a min-width floor, so the *name*
+    loses the space and the row reads as a broken page. The rows stack
+    instead, and the secondary text is allowed to shrink and wrap.
+    """
+    out: list[Violation] = []
+    less = root / "index.module.less"
+    if not less.exists():
+        return [
+            Violation(
+                "panel-rows-do-not-squeeze",
+                "index.module.less",
+                0,
+                "the office stylesheet is missing",
+            )
+        ]
+    text = less.read_text(encoding="utf-8", errors="replace")
+    blocks = _css_blocks(text, ".panelRow")
+    if not blocks:
+        out.append(
+            Violation(
+                "panel-rows-do-not-squeeze",
+                "index.module.less",
+                0,
+                "the content row style is missing — the panel has to show "
+                "what is inside a package",
+            )
+        )
+    for block in blocks:
+        if "flex-direction: column" not in block:
+            out.append(
+                Violation(
+                    "panel-rows-do-not-squeeze",
+                    "index.module.less",
+                    0,
+                    "the content row is a flex row — a long description then "
+                    "squeezes the name into one character per line",
+                )
+            )
+            break
+    meta = _css_blocks(text, ".panelLinkMeta")
+    if not any("min-width: 0" in block for block in meta):
+        out.append(
+            Violation(
+                "panel-rows-do-not-squeeze",
+                "index.module.less",
+                0,
+                "the secondary text of a row cannot shrink — it squeezes the "
+                "name instead of wrapping itself",
+            )
+        )
+    return out
+
+
+def _css_blocks(text: str, selector: str) -> list[str]:
+    """The bodies of every block of a css selector."""
+    blocks: list[str] = []
+    # the exact selector: ".panelRow" must not match ".panelRowTitle"
+    pattern = re.compile(
+        r"^\s*" + re.escape(selector) + r"\s*\{", re.M
+    )
+    for match in pattern.finditer(text):
+        depth = 0
+        start = match.end() - 1
+        index = start
+        while index < len(text):
+            if text[index] == "{":
+                depth += 1
+            elif text[index] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            index += 1
+        blocks.append(text[start : index + 1])
+    return blocks
+
+
 CHECKS = (
     ("no-hardcoded-token-fallback", check_no_hardcoded_token_fallback),
     ("no-antd-empty", check_no_antd_empty),
@@ -454,6 +709,11 @@ CHECKS = (
     ("approval-single-owner", check_approval_has_one_owner),
     ("panel-facts-first", check_panel_shows_facts_first),
     ("review-state-machine", check_review_state_machine),
+    ("tree-label-opens-folder", check_tree_label_opens_folder),
+    ("tree-indent-layout", check_tree_indent_layout),
+    ("package-panel-shows-content", check_package_panel_shows_content),
+    ("bot-panel-shows-attributes", check_bot_panel_shows_attributes),
+    ("panel-rows-do-not-squeeze", check_panel_rows_do_not_squeeze),
 )
 
 
@@ -466,7 +726,7 @@ def run_checks(root: Path) -> list[Violation]:
 
 # --- self test --------------------------------------------------------------
 
-MUTATIONS: tuple[tuple[str, str, str], ...] = (
+MUTATIONS: tuple[tuple, ...] = (
     (
         "no-hardcoded-token-fallback",
         "index.module.less",
@@ -527,19 +787,62 @@ MUTATIONS: tuple[tuple[str, str, str], ...] = (
         "index.tsx",
         "export const Injected = rule.status === \"pending\" ? approveRule : rejectRule;\n",
     ),
+    (
+        "tree-label-opens-folder",
+        "components/RuleTree.tsx",
+        "onClick={() => handleLabelClick(item)}",
+        "onClick={() => onSelect(item.node.id)}",
+    ),
+    (
+        "tree-indent-layout",
+        "components/RuleTree.tsx",
+        "item.depth * INDENT",
+        "columns[item.depth] ?? PAD_X",
+    ),
+    (
+        "package-panel-shows-content",
+        "index.tsx",
+        ".get(selectedPkgId)",
+        ".list()",
+    ),
+    (
+        "bot-panel-shows-attributes",
+        "index.tsx",
+        "lead={agent.description ?? undefined}",
+        "lead={undefined}",
+    ),
+    (
+        "panel-rows-do-not-squeeze",
+        "index.module.less",
+        ".panelRow {\n  display: flex;\n  flex-direction: column;",
+        ".panelRow {\n  display: flex;\n  flex-direction: row;",
+    ),
 )
 
 
 def selftest(root: Path) -> int:
     """Prove that every assertion can go red on a known-bad sample."""
     failures: list[str] = []
-    for check_name, relative, injected in MUTATIONS:
+    for mutation in MUTATIONS:
+        check_name, relative = mutation[0], mutation[1]
+        # three items = append, four items = replace
+        old, new = ("", mutation[2]) if len(mutation) == 3 else (mutation[2], mutation[3])
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / "Office"
             shutil.copytree(root, copy)
             target = copy / relative
-            with target.open("a", encoding="utf-8") as handle:
-                handle.write(injected)
+            text = target.read_text(encoding="utf-8")
+            if old:
+                if old not in text:
+                    failures.append(
+                        f"{check_name}: the mutation target is gone — the "
+                        "assertion and the selftest disagree"
+                    )
+                    continue
+                text = text.replace(old, new, 1)
+            else:
+                text = text + new
+            target.write_text(text, encoding="utf-8")
             violations = run_checks(copy)
             fired = [v for v in violations if v.check == check_name]
             if not fired:
