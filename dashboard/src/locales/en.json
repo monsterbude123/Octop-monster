@@ -8985,7 +8985,10 @@
       "unitBots": "bots",
       "unitSkills": "skills",
       "unitItems": "items",
-      "counts": "Rules {{n}} · pending {{p}} · abnormal targets {{a}}"
+      "counts": "Rules {{n}} · pending {{p}} · abnormal targets {{a}}",
+      "expand": "Expand",
+      "collapse": "Collapse",
+      "matches": "{{n}} / {{total}} matched"
     },
     "panel": {
       "content": "Content",
@@ -8993,7 +8996,10 @@
       "ledgerEmpty": "Every target is projected",
       "ledgerTitle": "Projection ledger · problems",
       "selectNode": "Pick a node in the tree",
-      "directories": "Directory"
+      "directories": "Directory",
+      "more": "More",
+      "loadFailed": "Failed to load",
+      "retry": "Retry"
     },
     "action": {
       "failed": "The action failed"
@@ -9164,7 +9170,26 @@
       "rules": "Applicable rules",
       "noRules": "No applicable rules",
       "description": "Description",
-      "drillDown": "Open"
+      "drillDown": "Open",
+      "skillContent": "SKILL.md",
+      "noSkillContent": "No SKILL.md found",
+      "skillLoadFailed": "Failed to load the skill",
+      "capabilities": "Capabilities",
+      "oneJob": "One job",
+      "skillsCount": "{{n}} skills",
+      "subagentsCount": "{{n}} sub-agents",
+      "memoryCount": "Memory entries",
+      "threadsCount": "Recent turns",
+      "rulesLead": "The rules that apply to this bot",
+      "personaLead": "Who it is, and what it refuses",
+      "skillsLead": "The skills installed on this bot",
+      "subagentsLead": "The sub-agents it can call",
+      "experienceLead": "What it did and what it remembers",
+      "soulLead": "The persona and voice of this bot",
+      "identityLead": "One job and anti-jobs",
+      "trajectoryLead": "What happened in the latest turn",
+      "memoryLead": "What it remembers",
+      "changesLead": "Files changed in the workspace"
     }
   }
 }

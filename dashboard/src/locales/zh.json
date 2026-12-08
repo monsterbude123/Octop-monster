@@ -8985,7 +8985,10 @@
       "unitBots": "个 bot",
       "unitSkills": "个 skill",
       "unitItems": "个",
-      "counts": "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}"
+      "counts": "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
+      "expand": "展开",
+      "collapse": "收起",
+      "matches": "匹配 {{n}} / {{total}}"
     },
     "panel": {
       "content": "内容",
@@ -8993,7 +8996,10 @@
       "ledgerEmpty": "全部落点已投影生效",
       "ledgerTitle": "投影台账 · 异常",
       "selectNode": "在左侧树里选一个节点",
-      "directories": "目录内容"
+      "directories": "目录内容",
+      "more": "更多",
+      "loadFailed": "加载失败",
+      "retry": "重试"
     },
     "action": {
       "failed": "操作失败"
@@ -9164,7 +9170,26 @@
       "rules": "适用规则",
       "noRules": "没有适用规则",
       "description": "说明",
-      "drillDown": "下钻"
+      "drillDown": "下钻",
+      "skillContent": "SKILL.md 正文",
+      "noSkillContent": "没有读到 SKILL.md",
+      "skillLoadFailed": "技能内容加载失败",
+      "capabilities": "能力",
+      "oneJob": "职责",
+      "skillsCount": "{{n}} 个 skill",
+      "subagentsCount": "{{n}} 个子代理",
+      "memoryCount": "记忆条目",
+      "threadsCount": "最近回合",
+      "rulesLead": "在这个 bot 身上生效的规则",
+      "personaLead": "它是谁、它不做什么",
+      "skillsLead": "装在这个 bot 身上的 skill",
+      "subagentsLead": "它可以叫起来干活的子代理",
+      "experienceLead": "它做过什么、记住了什么",
+      "soulLead": "这个 bot 的人格与语气",
+      "identityLead": "One job 与 Anti-jobs",
+      "trajectoryLead": "最近这一轮发生了什么",
+      "memoryLead": "它记住的东西",
+      "changesLead": "工作区里被改过的文件"
     }
   }
 }

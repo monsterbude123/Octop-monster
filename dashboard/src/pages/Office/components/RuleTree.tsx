@@ -7,15 +7,31 @@
  * branches, files and rules are glowing nodes, and the DOM keeps only the
  * labels (clickable, focusable, readable by a screen reader).
  *
+ * Two rules make the tree usable, and both are structural:
+ *   - the rows are in **document order**: a parent takes its own row and its
+ *     children follow below it, so the root is at the top and the order is
+ *     the order of the files;
+ *   - a node with children can be **folded**, because one bot owns 34 skills
+ *     and a tree that cannot fold is a list with extra steps.
+ *
  * The canvas is decoration **and** structure: the node positions are
  * measured from the text, so nothing overlaps, and the tree occupies the
  * whole pane instead of a corner of it.
  *
- * Owner of the colour is the Octop token system (`--office-accent` →
+ * Owner of the colour is the Octop token system (`--office-accent` ->
  * `--fn-accent`), so the tree follows the palette the user picked.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import cx from "classnames";
+import { ChevronRight } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import styles from "../index.module.less";
 
 export type TreeNodeKind = "root" | "dir" | "file" | "bot" | "rule";
@@ -53,8 +69,10 @@ interface Point {
 
 const PAD_X = 38;
 const PAD_Y = 34;
-const MIN_ROW = 32;
-const MAX_ROW = 54;
+const MIN_ROW = 26;
+const MAX_ROW = 44;
+/** The hit target of the fold toggle — it sits on the node dot. */
+const TOGGLE = 18;
 /** The name wraps inside this width — a long name becomes two lines. */
 const LABEL_NAME_MAX = 140;
 /** The button's own horizontal padding. */
@@ -156,6 +174,21 @@ function matchingIds(placed: Placed[], query: string): Set<string> {
   return hits;
 }
 
+/**
+ * Drop the children of the folded nodes. The node keeps its place, only the
+ * rows below it are gone — that is what folding a file tree does.
+ */
+function foldTree(nodes: TreeNode[], folded: Set<string>): TreeNode[] {
+  const walk = (list: TreeNode[]): TreeNode[] =>
+    list.map((node) => {
+      const children = node.children ?? [];
+      if (children.length === 0) return node;
+      if (folded.has(node.id)) return { ...node, children: [] };
+      return { ...node, children: walk(children) };
+    });
+  return walk(nodes);
+}
+
 export default function RuleTree({
   nodes,
   selectedId,
@@ -163,16 +196,27 @@ export default function RuleTree({
   query = "",
   ariaLabel,
 }: RuleTreeProps) {
+  const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   // The label is measured with the font it is rendered with, otherwise the
   // measurement and the rendering disagree and the pane scrolls for nothing.
   const [labelFont, setLabelFont] = useState(LABEL_FONT);
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const queryRef = useRef(query);
   queryRef.current = query;
+
+  const toggle = useCallback((id: string) => {
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -209,7 +253,19 @@ export default function RuleTree({
     return () => observer.disconnect();
   }, []);
 
-  const placed = useMemo(() => flatten(nodes), [nodes]);
+  const original = useMemo(() => flatten(nodes), [nodes]);
+  /** Nodes that have children — they get the fold toggle. */
+  const expandable = useMemo(
+    () =>
+      new Set(
+        original
+          .filter((item) => item.childIds.length > 0)
+          .map((item) => item.node.id),
+      ),
+    [original],
+  );
+  const visibleNodes = useMemo(() => foldTree(nodes, folded), [nodes, folded]);
+  const placed = useMemo(() => flatten(visibleNodes), [visibleNodes]);
 
   const layout = useMemo(() => {
     const map = new Map<string, Point>();
@@ -226,12 +282,8 @@ export default function RuleTree({
       };
     }
 
-    const leaves = Math.max(
-      1,
-      placed.filter((item) => item.childIds.length === 0).length,
-    );
-    // A long name wraps; the row has to be tall enough for the wrapped label,
-    // otherwise two rows would write over each other.
+    // Document order: a parent takes its own row, its children follow below
+    // it. The rows are the rows of a file tree, so the root is at the top.
     const labelLines = placed.reduce((acc, item) => {
       const lines = Math.max(
         1,
@@ -242,25 +294,11 @@ export default function RuleTree({
     const rowHeight = Math.max(
       MIN_ROW,
       labelLines * 15 + 6,
-      Math.min(MAX_ROW, (paneHeight - PAD_Y * 2) / leaves),
+      Math.min(MAX_ROW, (paneHeight - PAD_Y * 2) / placed.length),
     );
-
-    let nextY = PAD_Y;
-    const assign = (node: TreeNode) => {
-      const children = node.children ?? [];
-      if (children.length === 0) {
-        map.set(node.id, { x: 0, y: nextY });
-        nextY += rowHeight;
-        return;
-      }
-      for (const child of children) assign(child);
-      const first = map.get(children[0].id);
-      const last = map.get(children[children.length - 1].id);
-      if (first && last) {
-        map.set(node.id, { x: 0, y: (first.y + last.y) / 2 });
-      }
-    };
-    for (const node of nodes) assign(node);
+    placed.forEach((item, index) => {
+      map.set(item.node.id, { x: 0, y: PAD_Y + index * rowHeight });
+    });
 
     const maxDepth = placed.reduce((acc, item) => Math.max(acc, item.depth), 0);
     // The label is the unit of measurement: a column is as wide as its widest
@@ -306,14 +344,14 @@ export default function RuleTree({
     );
     // The stage is as tall as the tree needs: the pane scrolls when the tree
     // is bigger than the window, the tree never gets cut off silently.
-    const contentHeight = PAD_Y * 2 + leaves * rowHeight;
+    const contentHeight = PAD_Y * 2 + placed.length * rowHeight;
     return {
       map,
       contentHeight,
       stageWidth,
       labelMax: labelContent.map((width) => width + LABEL_PAD),
     };
-  }, [nodes, placed, size.width, size.height, labelFont]);
+  }, [placed, size.width, size.height, labelFont]);
 
   const positions = layout.map;
   const contentHeight = layout.contentHeight;
@@ -483,6 +521,21 @@ export default function RuleTree({
           ctx.stroke();
         }
 
+        // A node with children is a ring — the DOM draws the fold toggle
+        // inside it, so the control and the drawing say the same thing.
+        if (expandable.has(item.node.id)) {
+          ctx.strokeStyle = rgba(
+            isSelected ? colors.text : colors.accent,
+            dim ? 0.25 : 0.85,
+          );
+          ctx.lineWidth = isSelected ? 1.4 : 1;
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, isSelected ? 7 : 6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          continue;
+        }
+
         const radius =
           item.node.kind === "file"
             ? 3.1
@@ -521,7 +574,7 @@ export default function RuleTree({
       frame = window.requestAnimationFrame(loop);
     }
     return () => window.cancelAnimationFrame(frame);
-  }, [placed, positions, stageWidth, contentHeight]);
+  }, [placed, positions, stageWidth, contentHeight, expandable]);
 
   const hits = useMemo(() => matchingIds(placed, query), [placed, query]);
   const filtering = query.trim().length > 0;
@@ -546,34 +599,65 @@ export default function RuleTree({
             const point = positions.get(item.node.id);
             if (!point) return null;
             const dim = filtering && !hits.has(item.node.id);
+            const isFolded = folded.has(item.node.id);
             return (
-              <button
-                key={item.node.id}
-                type="button"
-                className={cx(
-                  styles.treeLabel,
-                  item.childIds.length > 0 && styles.treeLabelParent,
-                  item.node.id === selectedId && styles.treeLabelSelected,
-                  dim && styles.treeLabelDim,
-                )}
-                style={{
-                  left: `${point.x + LABEL_OFFSET}px`,
-                  top: `${point.y}px`,
-                  maxWidth: `${labelMax[item.depth] ?? 260}px`,
-                }}
-                onClick={() => onSelect(item.node.id)}
-                title={item.node.meta ?? item.node.name}
-              >
-                <span
-                  className={styles.treeLabelName}
-                  style={{ maxWidth: `${LABEL_NAME_MAX}px` }}
-                >
-                  {item.node.name}
-                </span>
-                {item.node.meta ? (
-                  <span className={styles.treeLabelMeta}>{item.node.meta}</span>
+              <div key={item.node.id}>
+                {expandable.has(item.node.id) ? (
+                  <button
+                    type="button"
+                    className={cx(
+                      styles.treeToggle,
+                      !isFolded && styles.treeToggleOpen,
+                    )}
+                    style={{
+                      left: `${point.x - TOGGLE / 2}px`,
+                      top: `${point.y - TOGGLE / 2}px`,
+                      width: `${TOGGLE}px`,
+                      height: `${TOGGLE}px`,
+                    }}
+                    aria-label={
+                      isFolded
+                        ? t("office.tree.expand", "展开")
+                        : t("office.tree.collapse", "收起")
+                    }
+                    aria-expanded={!isFolded}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggle(item.node.id);
+                    }}
+                  >
+                    <ChevronRight size={12} strokeWidth={2} />
+                  </button>
                 ) : null}
-              </button>
+                <button
+                  type="button"
+                  className={cx(
+                    styles.treeLabel,
+                    item.childIds.length > 0 && styles.treeLabelParent,
+                    item.node.id === selectedId && styles.treeLabelSelected,
+                    dim && styles.treeLabelDim,
+                  )}
+                  style={{
+                    left: `${point.x + LABEL_OFFSET}px`,
+                    top: `${point.y}px`,
+                    maxWidth: `${labelMax[item.depth] ?? 260}px`,
+                  }}
+                  onClick={() => onSelect(item.node.id)}
+                  title={item.node.meta ?? item.node.name}
+                >
+                  <span
+                    className={styles.treeLabelName}
+                    style={{ maxWidth: `${LABEL_NAME_MAX}px` }}
+                  >
+                    {item.node.name}
+                  </span>
+                  {item.node.meta ? (
+                    <span className={styles.treeLabelMeta}>
+                      {item.node.meta}
+                    </span>
+                  ) : null}
+                </button>
+              </div>
             );
           })}
         </div>

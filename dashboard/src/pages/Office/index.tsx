@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Button, Input, Modal, Select } from "antd";
+import { Alert, Button, Input, Modal, Select } from "antd";
 import { message } from "@/utils/antdMessage";
 import PageShell from "../../layouts/PageShell";
 import TabBar from "../../components/TabLabel/TabBar";
@@ -42,9 +42,11 @@ import RuleCard from "./components/RuleCard";
 import RuleTree from "./components/RuleTree";
 import StatusChip from "./components/StatusChip";
 import FactGrid from "./components/FactGrid";
+import PanelShell, { PanelList } from "./components/PanelShell";
 import { agentRootDir } from "./components/effectiveBaseline";
 import {
   buildOfficeTree,
+  countMatches,
   findNode,
   groupProjections,
   nodePath,
@@ -71,6 +73,7 @@ export default function OfficePage() {
   const [projections, setProjections] = useState<OfficeRuleProjection[]>([]);
   const [packages, setPackages] = useState<SkillPackage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>("office");
   const [query, setQuery] = useState("");
   const [panelTab, setPanelTab] = useState<PanelTab>("content");
@@ -94,12 +97,22 @@ export default function OfficePage() {
     try {
       const [healthResult, rulesResult, projectionsResult, packagesResult] =
         await Promise.all([
-          rootApi.getHealth().catch(() => null),
-          officeRulesApi.list().catch(() => [] as OfficeRuleSpec[]),
-          officeRulesApi
-            .projections()
-            .catch(() => [] as OfficeRuleProjection[]),
-          skillPackagesApi.list().catch(() => [] as SkillPackage[]),
+          rootApi.getHealth().catch((err) => {
+            setLoadError(String(err));
+            return null;
+          }),
+          officeRulesApi.list().catch((err) => {
+            setLoadError(String(err));
+            return [] as OfficeRuleSpec[];
+          }),
+          officeRulesApi.projections().catch((err) => {
+            setLoadError(String(err));
+            return [] as OfficeRuleProjection[];
+          }),
+          skillPackagesApi.list().catch((err) => {
+            setLoadError(String(err));
+            return [] as SkillPackage[];
+          }),
         ]);
       setHealth(healthResult);
       setRules(rulesResult);
@@ -365,6 +378,24 @@ export default function OfficePage() {
     }
 
     const id = selectedNode.id;
+
+    // A folder lists its content. Clicking one used to fall through to the
+    // page's default panel, which told the reader nothing.
+    if (id.startsWith("group:")) {
+      return (
+        <PanelShell title={selectedNode.name}>
+          <PanelList
+            items={(selectedNode.children ?? []).map((child) => ({
+              id: child.id,
+              name: child.name,
+              meta: child.meta,
+            }))}
+            onSelect={setSelectedId}
+          />
+        </PanelShell>
+      );
+    }
+
     if (id === "office") {
       return (
         <div className={styles.panelSection}>
@@ -616,6 +647,11 @@ export default function OfficePage() {
     abnormal: projections.filter((p) => p.state !== "applied").length,
   };
 
+  const { matched, total } = useMemo(
+    () => countMatches(tree, query),
+    [tree, query],
+  );
+
   return (
     <PageShell.Tabbed
       title={t("office.title", "办公区")}
@@ -650,6 +686,14 @@ export default function OfficePage() {
                 aria-label={t("office.tree.search", "搜索文件 / 规则")}
                 onChange={(event) => setQuery(event.target.value)}
               />
+              {query ? (
+                <span className={styles.treeMatchCount}>
+                  {t("office.tree.matches", "匹配 {{n}} / {{total}}", {
+                    n: matched,
+                    total,
+                  })}
+                </span>
+              ) : null}
             </div>
             <div className={styles.treeBody}>
               <RuleTree
@@ -725,6 +769,19 @@ export default function OfficePage() {
               ))}
             </div>
             {ruleActions}
+            {loadError ? (
+              <Alert
+                type="error"
+                showIcon
+                message={t("office.panel.loadFailed", "加载失败")}
+                description={loadError}
+                action={
+                  <Button size="small" onClick={() => void load()}>
+                    {t("office.panel.retry", "重试")}
+                  </Button>
+                }
+              />
+            ) : null}
             <div className={styles.panelBody}>{panelBody}</div>
           </section>
         </div>

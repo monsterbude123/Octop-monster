@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
-import { Input } from "antd";
+import { Alert, Button, Input } from "antd";
 import PageShell from "../../layouts/PageShell";
 import { EmptyState } from "../../components/EmptyState";
 import { ListSkeleton } from "../../components/Skeleton";
@@ -36,9 +36,11 @@ import RuleCard from "./components/RuleCard";
 import RuleBody from "./components/RuleBody";
 import RuleTree from "./components/RuleTree";
 import FactGrid from "./components/FactGrid";
+import PanelShell, { PanelList } from "./components/PanelShell";
 import { agentRootDir } from "./components/effectiveBaseline";
 import {
   buildWorkspaceTree,
+  countMatches,
   findNode,
   groupProjections,
   nodePath,
@@ -68,6 +70,7 @@ export default function OfficeWorkspacePage() {
   const [projections, setProjections] = useState<OfficeRuleProjection[]>([]);
   const [projects, setProjects] = useState<WorkspaceProject[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>("");
   const [query, setQuery] = useState("");
 
@@ -79,10 +82,14 @@ export default function OfficeWorkspacePage() {
     setLoading(true);
     try {
       const [allRules, allProjections] = await Promise.all([
-        officeRulesApi
-          .list({ scope: "workspace" })
-          .catch(() => [] as OfficeRuleSpec[]),
-        officeRulesApi.projections().catch(() => [] as OfficeRuleProjection[]),
+        officeRulesApi.list({ scope: "workspace" }).catch((err) => {
+          setLoadError(String(err));
+          return [] as OfficeRuleSpec[];
+        }),
+        officeRulesApi.projections().catch((err) => {
+          setLoadError(String(err));
+          return [] as OfficeRuleProjection[];
+        }),
       ]);
       const own = allRules.filter(
         (rule) => normalize(rule.scope_key) === normalize(workspaceKey),
@@ -213,6 +220,24 @@ export default function OfficeWorkspacePage() {
       );
     }
     const id = selectedNode.id;
+
+    // A folder lists its content. Clicking one used to fall through to the
+    // page's default panel, which told the reader nothing.
+    if (id.startsWith("group:")) {
+      return (
+        <PanelShell title={selectedNode.name}>
+          <PanelList
+            items={(selectedNode.children ?? []).map((child) => ({
+              id: child.id,
+              name: child.name,
+              meta: child.meta,
+            }))}
+            onSelect={setSelectedId}
+          />
+        </PanelShell>
+      );
+    }
+
     if (id.startsWith("rule:")) {
       const ruleId = id.slice("rule:".length);
       const rule = rules.find((item) => item.rule_id === ruleId);
@@ -378,6 +403,11 @@ export default function OfficeWorkspacePage() {
     );
   })();
 
+  const { matched, total } = useMemo(
+    () => countMatches(tree, query),
+    [tree, query],
+  );
+
   return (
     <PageShell
       title={t("office.workspace.title", "工作区")}
@@ -402,6 +432,14 @@ export default function OfficeWorkspacePage() {
               aria-label={t("office.tree.search", "搜索文件 / 规则")}
               onChange={(event) => setQuery(event.target.value)}
             />
+            {query ? (
+              <span className={styles.treeMatchCount}>
+                {t("office.tree.matches", "匹配 {{n}} / {{total}}", {
+                  n: matched,
+                  total,
+                })}
+              </span>
+            ) : null}
           </div>
           <div className={styles.treeBody}>
             <RuleTree
@@ -442,6 +480,19 @@ export default function OfficeWorkspacePage() {
               </span>
             ))}
           </div>
+          {loadError ? (
+            <Alert
+              type="error"
+              showIcon
+              message={t("office.panel.loadFailed", "加载失败")}
+              description={loadError}
+              action={
+                <Button size="small" onClick={() => void load()}>
+                  {t("office.panel.retry", "重试")}
+                </Button>
+              }
+            />
+          ) : null}
           <div className={styles.panelBody}>{panelBody}</div>
         </section>
       </div>

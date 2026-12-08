@@ -10,6 +10,9 @@ for. Six assertions, each of them about a defect that really happened:
 4. one status marker with icon+text — no antd preset capsules for a status
 5. no ellipsis truncation         — a long reason must be readable to the end
 6. no antd Skeleton               — the skeleton has one owner (components/Skeleton)
+7. no hard coded label width      — the tree label width comes from the layout
+8. no silent load failure         — a failed load must be reported, not read as empty
+9. no midpoint tree order         — the rows of the tree are in document order
 7. no hard coded label width      — the tree label width comes from the layout,
                                      a fixed pixel value makes two columns collide
 
@@ -206,6 +209,36 @@ def check_no_antd_skeleton(root: Path) -> list[Violation]:
     return out
 
 
+def check_no_silent_load_failure(root: Path) -> list[Violation]:
+    """
+    A load that failed silently reads as an empty list — the reader cannot
+    tell "there is nothing here" from "the server did not answer". Every
+    failure has to be recorded and offered as a retry.
+    """
+    return _scan(
+        root,
+        re.compile(r"\.catch\(\s*\(\s*\)\s*=>"),
+        "no-silent-load-failure",
+        "a failed load is swallowed — record the error and offer a retry",
+        {".tsx", ".ts"},
+    )
+
+
+def check_no_midpoint_tree_order(root: Path) -> list[Violation]:
+    """
+    A parent placed at the midpoint of its children puts the root in the
+    middle of the pane and leaves the top half empty — the tree stops
+    reading like a file tree. The rows have to be in document order.
+    """
+    return _scan(
+        root,
+        re.compile(r"\(\s*\w+\.y\s*\+\s*\w+\.y\s*\)\s*/\s*2"),
+        "no-midpoint-tree-order",
+        "the tree puts a parent between its children — the rows are in document order",
+        {".tsx"},
+    )
+
+
 def check_no_hardcoded_label_width(root: Path) -> list[Violation]:
     """
     A fixed pixel width for the tree label is the bug that made two columns
@@ -269,6 +302,8 @@ CHECKS = (
     ("no-ellipsis-truncation", check_no_ellipsis_truncation),
     ("no-antd-skeleton", check_no_antd_skeleton),
     ("no-hardcoded-label-width", check_no_hardcoded_label_width),
+    ("no-silent-load-failure", check_no_silent_load_failure),
+    ("no-midpoint-tree-order", check_no_midpoint_tree_order),
 )
 
 
@@ -316,6 +351,16 @@ MUTATIONS: tuple[tuple[str, str, str], ...] = (
         "no-hardcoded-label-width",
         "index.module.less",
         ".treeLabel { max-width: 260px; }\n",
+    ),
+    (
+        "no-silent-load-failure",
+        "index.tsx",
+        "export const Injected = Promise.resolve(1).catch(() => null);\n",
+    ),
+    (
+        "no-midpoint-tree-order",
+        "components/RuleTree.tsx",
+        "const injected = (a.y + b.y) / 2;\n",
     ),
 )
 

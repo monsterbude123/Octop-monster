@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
-import { Drawer, Input } from "antd";
+import { Alert, Button, Drawer, Input } from "antd";
 import PageShell from "../../layouts/PageShell";
 import { EmptyState } from "../../components/EmptyState";
 import { ListSkeleton } from "../../components/Skeleton";
@@ -58,9 +58,11 @@ import RuleCard from "./components/RuleCard";
 import RuleBody from "./components/RuleBody";
 import RuleTree from "./components/RuleTree";
 import FactGrid from "./components/FactGrid";
+import PanelShell, { PanelList } from "./components/PanelShell";
 import { agentRootDir } from "./components/effectiveBaseline";
 import {
   buildAgentTree,
+  countMatches,
   findNode,
   groupProjections,
   nodePath,
@@ -73,6 +75,15 @@ interface SkillSummary {
   description?: string;
   kind?: string;
   enabled?: boolean;
+}
+
+/** The skill itself — the detail endpoint returns its SKILL.md. */
+interface SkillDetail {
+  name?: string;
+  description?: string;
+  body?: string;
+  raw?: string;
+  frontmatter?: Record<string, unknown>;
 }
 
 export default function OfficeAgentPage() {
@@ -93,6 +104,10 @@ export default function OfficeAgentPage() {
   const [rules, setRules] = useState<OfficeRuleSpec[]>([]);
   const [projections, setProjections] = useState<OfficeRuleProjection[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [skillDetail, setSkillDetail] = useState<SkillDetail | null>(null);
+  const [skillLoading, setSkillLoading] = useState(false);
+  const [skillError, setSkillError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>("agent");
   const [query, setQuery] = useState("");
 
@@ -129,11 +144,26 @@ export default function OfficeAgentPage() {
         readFile("IDENTITY.md"),
         request<SkillSummary[]>(
           `/agents/${encodeURIComponent(agentId)}/skills`,
-        ).catch(() => [] as SkillSummary[]),
-        listAgentSubagents(agentId).catch(() => [] as AgentSubagentSummary[]),
-        octopThreadsApi.list(agentId, 20).catch(() => [] as OctopThread[]),
-        memoryDashboardApi.statsCounts(agentId).catch(() => null),
-        gitApi.status(agentId).catch(() => null),
+        ).catch((err) => {
+          setLoadError(String(err));
+          return [] as SkillSummary[];
+        }),
+        listAgentSubagents(agentId).catch((err) => {
+          setLoadError(String(err));
+          return [] as AgentSubagentSummary[];
+        }),
+        octopThreadsApi.list(agentId, 20).catch((err) => {
+          setLoadError(String(err));
+          return [] as OctopThread[];
+        }),
+        memoryDashboardApi.statsCounts(agentId).catch((err) => {
+          setLoadError(String(err));
+          return null;
+        }),
+        gitApi.status(agentId).catch((err) => {
+          setLoadError(String(err));
+          return null;
+        }),
       ]);
       setSoul(soulText);
       setIdentity(identityText);
@@ -145,8 +175,14 @@ export default function OfficeAgentPage() {
 
       // 适用规则：办公区级（对每个 bot 生效）+ 本 bot 级。
       const [allRules, allProjections] = await Promise.all([
-        officeRulesApi.list().catch(() => [] as OfficeRuleSpec[]),
-        officeRulesApi.projections().catch(() => [] as OfficeRuleProjection[]),
+        officeRulesApi.list().catch((err) => {
+          setLoadError(String(err));
+          return [] as OfficeRuleSpec[];
+        }),
+        officeRulesApi.projections().catch((err) => {
+          setLoadError(String(err));
+          return [] as OfficeRuleProjection[];
+        }),
       ]);
       const applicable = allRules.filter(
         (rule) =>
@@ -164,7 +200,10 @@ export default function OfficeAgentPage() {
       if (latest?.thread_id) {
         const history = await trajectoryApi
           .history(agentId, latest.thread_id, { limit: 50 })
-          .catch(() => null);
+          .catch((err) => {
+            setLoadError(String(err));
+            return null;
+          });
         setEvents(history?.events ?? []);
       }
     } finally {
@@ -231,6 +270,47 @@ export default function OfficeAgentPage() {
   );
   const trail = useMemo(() => nodePath(tree, selectedId), [tree, selectedId]);
 
+  // The skill node shows the skill itself: its SKILL.md, not a row of
+  // metadata. A reader who picked a skill wants to read the skill.
+  const selectedSkillSlug = useMemo(() => {
+    const node = findNode(tree, selectedId);
+    if (!node || !node.id.startsWith("skill:")) return null;
+    const key = node.id.slice("skill:".length);
+    const skill = skills.find((item) => (item.slug ?? item.name) === key);
+    return skill ? skill.slug ?? skill.name : null;
+  }, [tree, selectedId, skills]);
+
+  const loadSkill = useCallback(
+    async (slug: string) => {
+      setSkillLoading(true);
+      setSkillError(null);
+      try {
+        const detail = await request<SkillDetail>(
+          "/agents/" +
+            encodeURIComponent(agentId) +
+            "/skills/" +
+            encodeURIComponent(slug),
+        );
+        setSkillDetail(detail);
+      } catch (err) {
+        setSkillError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setSkillLoading(false);
+      }
+    },
+    [agentId],
+  );
+
+  useEffect(() => {
+    if (!selectedSkillSlug) {
+      setSkillDetail(null);
+      setSkillError(null);
+      setSkillLoading(false);
+      return;
+    }
+    void loadSkill(selectedSkillSlug);
+  }, [selectedSkillSlug, loadSkill]);
+
   const panelBody = (() => {
     if (loading && rules.length === 0) return <ListSkeleton rows={4} />;
     if (!selectedNode) {
@@ -242,6 +322,7 @@ export default function OfficeAgentPage() {
       );
     }
     const id = selectedNode.id;
+
     if (id.startsWith("rule:")) {
       const ruleId = id.slice("rule:".length);
       const rule = rules.find((item) => item.rule_id === ruleId);
@@ -260,18 +341,132 @@ export default function OfficeAgentPage() {
         />
       );
     }
+
+    if (id === "group:rules") {
+      return (
+        <PanelShell
+          title={t("office.agent.rules", "适用规则")}
+          lead={t("office.agent.rulesLead", "在这个 bot 身上生效的规则")}
+        >
+          <PanelList
+            items={rules.map((rule) => ({
+              id: "rule:" + rule.rule_id,
+              name: rule.title || t("office.rule.untitled", "未命名规范"),
+              meta: rule.scope,
+            }))}
+            onSelect={setSelectedId}
+          />
+        </PanelShell>
+      );
+    }
+
+    if (id === "group:persona") {
+      return (
+        <PanelShell
+          title={t("office.agent.persona", "人格与职责")}
+          lead={t("office.agent.personaLead", "它是谁、它不做什么")}
+        >
+          <PanelList
+            items={[
+              {
+                id: "file:SOUL.md",
+                name: "SOUL.md",
+                meta: soul ? "" : t("office.agent.noSoul", "没有读到 SOUL.md"),
+              },
+              {
+                id: "file:IDENTITY.md",
+                name: "IDENTITY.md",
+                meta: identity
+                  ? ""
+                  : t("office.agent.noIdentity", "没有读到 IDENTITY.md"),
+              },
+            ]}
+            onSelect={setSelectedId}
+          />
+        </PanelShell>
+      );
+    }
+
+    if (id === "group:skills") {
+      return (
+        <PanelShell
+          title={t("office.agent.skills", "自己的 skills")}
+          lead={t("office.agent.skillsLead", "装在这个 bot 身上的 skill")}
+        >
+          <PanelList
+            items={skills.map((skill) => ({
+              id: "skill:" + (skill.slug ?? skill.name),
+              name: skill.name,
+              meta: skill.slug,
+            }))}
+            onSelect={setSelectedId}
+          />
+        </PanelShell>
+      );
+    }
+
+    if (id === "group:subagents") {
+      return (
+        <PanelShell
+          title={t("office.agent.subagents", "代理 Agent 树")}
+          lead={t("office.agent.subagentsLead", "它可以叫起来干活的子代理")}
+        >
+          <PanelList
+            items={subagents.map((sub) => ({
+              id: "sub:" + sub.slug,
+              name: sub.name,
+              meta: sub.slug,
+            }))}
+            onSelect={setSelectedId}
+          />
+        </PanelShell>
+      );
+    }
+
+    if (id === "group:experience") {
+      return (
+        <PanelShell
+          title={t("office.agent.experience", "工作经验")}
+          lead={t("office.agent.experienceLead", "它做过什么、记住了什么")}
+        >
+          <PanelList
+            items={[
+              {
+                id: "exp:trajectory",
+                name: t("office.agent.trajectory", "轨迹"),
+                meta: String(events.length),
+              },
+              {
+                id: "exp:memory",
+                name: t("office.agent.memory", "记忆"),
+                meta: memory
+                  ? String(memory.atoms + memory.entities + memory.episodes)
+                  : "0",
+              },
+              {
+                id: "exp:changes",
+                name: t("office.agent.changes", "文件改动"),
+                meta: String(git?.files?.length ?? 0),
+              },
+            ]}
+            onSelect={setSelectedId}
+          />
+        </PanelShell>
+      );
+    }
+
     if (id === "file:SOUL.md") {
       return soul ? (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>
-            {t("office.agent.soul", "SOUL")}
-          </h3>
+        <PanelShell
+          title="SOUL.md"
+          lead={t("office.agent.soulLead", "这个 bot 的人格与语气")}
+        >
           <RuleBody
             content={soul}
             expandLabel={t("office.rule.expandBody", "展开全文")}
             collapseLabel={t("office.rule.collapseBody", "收起正文")}
           />
-        </div>
+        </PanelShell>
       ) : (
         <EmptyState
           variant="mascot"
@@ -279,18 +474,19 @@ export default function OfficeAgentPage() {
         />
       );
     }
+
     if (id === "file:IDENTITY.md") {
       return identity ? (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>
-            {t("office.agent.identity", "One job / Anti-jobs")}
-          </h3>
+        <PanelShell
+          title="IDENTITY.md"
+          lead={t("office.agent.identityLead", "One job 与 Anti-jobs")}
+        >
           <RuleBody
             content={identity}
             expandLabel={t("office.rule.expandBody", "展开全文")}
             collapseLabel={t("office.rule.collapseBody", "收起正文")}
           />
-        </div>
+        </PanelShell>
       ) : (
         <EmptyState
           variant="mascot"
@@ -298,6 +494,7 @@ export default function OfficeAgentPage() {
         />
       );
     }
+
     if (id.startsWith("skill:")) {
       const key = id.slice("skill:".length);
       const skill = skills.find((item) => (item.slug ?? item.name) === key);
@@ -310,8 +507,7 @@ export default function OfficeAgentPage() {
         );
       }
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>{skill.name}</h3>
+        <PanelShell title={skill.name}>
           <FactGrid
             items={[
               { label: "slug", value: skill.slug ?? "-" },
@@ -319,15 +515,44 @@ export default function OfficeAgentPage() {
                 label: t("office.agent.sourceLayer", "来源层"),
                 value: t("office.agent.own", "bot 级"),
               },
-              {
-                label: t("office.agent.description", "说明"),
-                value: skill.description ?? "-",
-              },
             ]}
           />
-        </div>
+          {skill.description ? (
+            <p className={styles.panelProse}>{skill.description}</p>
+          ) : null}
+          {skillLoading ? <ListSkeleton rows={3} /> : null}
+          {skillError ? (
+            <Alert
+              type="error"
+              showIcon
+              message={t("office.agent.skillLoadFailed", "技能内容加载失败")}
+              description={skillError}
+              action={
+                <Button
+                  size="small"
+                  onClick={() => void loadSkill(skill.slug ?? skill.name)}
+                >
+                  {t("office.panel.retry", "重试")}
+                </Button>
+              }
+            />
+          ) : null}
+          {skillDetail ? (
+            <>
+              <h3 className={styles.panelSectionTitle}>
+                {t("office.agent.skillContent", "SKILL.md 正文")}
+              </h3>
+              <RuleBody
+                content={skillDetail.body || skillDetail.raw || ""}
+                expandLabel={t("office.rule.expandBody", "展开全文")}
+                collapseLabel={t("office.rule.collapseBody", "收起正文")}
+              />
+            </>
+          ) : null}
+        </PanelShell>
       );
     }
+
     if (id.startsWith("sub:")) {
       const slug = id.slice("sub:".length);
       const sub = subagents.find((item) => item.slug === slug);
@@ -340,22 +565,24 @@ export default function OfficeAgentPage() {
         );
       }
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>{sub.name}</h3>
+        <PanelShell title={sub.name}>
           <FactGrid items={[{ label: "slug", value: sub.slug }]} />
           {sub.description ? (
-            <p className={styles.subagentDesc}>{sub.description}</p>
+            <p className={styles.panelProse}>{sub.description}</p>
           ) : null}
-          <button
-            type="button"
-            className={styles.panelLink}
-            onClick={() => void openSubagent(sub.slug)}
-          >
-            {t("office.agent.drillDown", "下钻")}
-          </button>
-        </div>
+          <div>
+            <button
+              type="button"
+              className={styles.panelLink}
+              onClick={() => void openSubagent(sub.slug)}
+            >
+              {t("office.agent.drillDown", "下钻")}
+            </button>
+          </div>
+        </PanelShell>
       );
     }
+
     if (id === "exp:trajectory") {
       if (events.length === 0) {
         return (
@@ -366,18 +593,19 @@ export default function OfficeAgentPage() {
         );
       }
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>
-            {t("office.agent.trajectory", "轨迹")}
-          </h3>
+        <PanelShell
+          title={t("office.agent.trajectory", "轨迹")}
+          lead={t("office.agent.trajectoryLead", "最近这一轮发生了什么")}
+        >
           <ul className={styles.experienceList}>
             {events.slice(-5).map((event) => (
               <li key={event.event_id}>{event.summary || event.kind}</li>
             ))}
           </ul>
-        </div>
+        </PanelShell>
       );
     }
+
     if (id === "exp:memory") {
       if (!memory) {
         return (
@@ -388,10 +616,10 @@ export default function OfficeAgentPage() {
         );
       }
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>
-            {t("office.agent.memory", "记忆")}
-          </h3>
+        <PanelShell
+          title={t("office.agent.memory", "记忆")}
+          lead={t("office.agent.memoryLead", "它记住的东西")}
+        >
           <FactGrid
             items={[
               { label: "atoms", value: memory.atoms },
@@ -399,9 +627,10 @@ export default function OfficeAgentPage() {
               { label: "episodes", value: memory.episodes },
             ]}
           />
-        </div>
+        </PanelShell>
       );
     }
+
     if (id === "exp:changes") {
       const files = git?.files ?? [];
       if (files.length === 0) {
@@ -413,24 +642,29 @@ export default function OfficeAgentPage() {
         );
       }
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>
-            {t("office.agent.changes", "文件改动")}
-          </h3>
+        <PanelShell
+          title={t("office.agent.changes", "文件改动")}
+          lead={t("office.agent.changesLead", "工作区里被改过的文件")}
+        >
           <ul className={styles.experienceList}>
             {files.slice(0, 8).map((file) => (
               <li key={file.path}>{file.path}</li>
             ))}
           </ul>
-        </div>
+        </PanelShell>
       );
     }
+
     // the bot root
+    const oneJob = (identity ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line && !line.startsWith("#"));
     return (
-      <div className={styles.panelSection}>
-        <h3 className={styles.panelSectionTitle}>
-          {agent?.name ?? t("office.agent.title", "bot")}
-        </h3>
+      <PanelShell
+        title={agent?.name ?? t("office.agent.title", "bot")}
+        lead={oneJob ?? agent?.description ?? undefined}
+      >
         <FactGrid
           items={[
             {
@@ -447,29 +681,51 @@ export default function OfficeAgentPage() {
               label: t("office.agent.events", "事件数"),
               value: events.length,
             },
-            {
-              label: t("office.agent.skills", "自己的 skills"),
-              value: skills.length,
-            },
           ]}
         />
-        {threads.length > 0 ? (
-          <>
-            <h3 className={styles.panelSectionTitle}>
-              {t("office.agent.work", "工作内容")}
-            </h3>
-            <ul className={styles.experienceList}>
-              {threads.slice(0, 10).map((thread) => (
-                <li key={thread.thread_id}>
-                  {thread.title ?? thread.thread_id}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : null}
-      </div>
+        <h3 className={styles.panelSectionTitle}>
+          {t("office.agent.capabilities", "能力")}
+        </h3>
+        <PanelList
+          items={[
+            {
+              id: "group:skills",
+              name: t("office.agent.skills", "自己的 skills"),
+              meta: String(skills.length),
+            },
+            {
+              id: "group:subagents",
+              name: t("office.agent.subagents", "代理 Agent 树"),
+              meta: String(subagents.length),
+            },
+            {
+              id: "file:SOUL.md",
+              name: "SOUL.md",
+              meta: soul ? "" : t("office.agent.noSoul", "没有读到 SOUL.md"),
+            },
+            {
+              id: "file:IDENTITY.md",
+              name: "IDENTITY.md",
+              meta: identity
+                ? ""
+                : t("office.agent.noIdentity", "没有读到 IDENTITY.md"),
+            },
+            {
+              id: "group:experience",
+              name: t("office.agent.experience", "工作经验"),
+              meta: String(events.length),
+            },
+          ]}
+          onSelect={setSelectedId}
+        />
+      </PanelShell>
     );
   })();
+
+  const { matched, total } = useMemo(
+    () => countMatches(tree, query),
+    [tree, query],
+  );
 
   return (
     <PageShell
@@ -495,6 +751,14 @@ export default function OfficeAgentPage() {
               aria-label={t("office.tree.search", "搜索文件 / 规则")}
               onChange={(event) => setQuery(event.target.value)}
             />
+            {query ? (
+              <span className={styles.treeMatchCount}>
+                {t("office.tree.matches", "匹配 {{n}} / {{total}}", {
+                  n: matched,
+                  total,
+                })}
+              </span>
+            ) : null}
           </div>
           <div className={styles.treeBody}>
             <RuleTree
@@ -535,6 +799,19 @@ export default function OfficeAgentPage() {
               </span>
             ))}
           </div>
+          {loadError ? (
+            <Alert
+              type="error"
+              showIcon
+              message={t("office.panel.loadFailed", "加载失败")}
+              description={loadError}
+              action={
+                <Button size="small" onClick={() => void load()}>
+                  {t("office.panel.retry", "重试")}
+                </Button>
+              }
+            />
+          ) : null}
           <div className={styles.panelBody}>{panelBody}</div>
         </section>
       </div>

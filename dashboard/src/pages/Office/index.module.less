@@ -126,13 +126,58 @@
 }
 
 .treeLabelParent {
-  transform: translate(0, -100%);
-  padding-bottom: 6px;
   color: var(--fn-text-tertiary);
+}
+
+/* The fold toggle sits on the node dot: the canvas draws the ring, the DOM
+   draws the arrow, so the control and the drawing never disagree. */
+.treeToggle {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    color var(--fn-transition-fast),
+    background var(--fn-transition-fast);
+}
+
+.treeToggle:hover {
+  color: var(--office-accent);
+  background: var(--fn-bg-tertiary);
+}
+
+.treeToggle:focus-visible {
+  outline: 1px solid var(--office-accent);
+  outline-offset: 1px;
+}
+
+.treeToggleOpen svg {
+  transform: rotate(90deg);
 }
 
 .treeLabelSelected {
   color: var(--fn-text-primary);
+}
+
+/* Clicking a node deepens the hierarchy: the accent bar is the level mark,
+   the colour alone is not. */
+.treeLabelSelected::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  width: 2px;
+  height: 16px;
+  border-radius: 1px;
+  transform: translateY(-50%);
+  background: var(--office-accent);
 }
 
 .treeLabelDim {
@@ -344,18 +389,94 @@
   white-space: nowrap;
 }
 
+.treeMatchCount {
+  font-size: 11px;
+  font-family: var(--fn-font-mono);
+  color: var(--fn-text-tertiary);
+}
+
+.panelLinkMeta {
+  flex: none;
+  font-size: 11px;
+  font-family: var(--fn-font-mono);
+  color: var(--fn-text-tertiary);
+}
+
+// --- 右面板骨架 ------------------------------------------------------------
+
+.panelShell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 860px;
+}
+
+.panelShellHead {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.panelShellTitleRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.panelShellTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fn-text-primary);
+}
+
+.panelShellLead {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--fn-text-secondary);
+}
+
+.panelShellActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panelShellBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.panelProse {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--fn-text-secondary);
+  word-break: break-word;
+}
+
 // --- 事实网格 ---------------------------------------------------------------
 
+/* One fact per row: the values line up under each other, and a long value
+   wraps under its own label instead of being pushed to the far side of a
+   stretched grid cell. */
 .factGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
+  max-width: 720px;
 }
 
 .factItem {
   display: grid;
-  grid-template-columns: 84px 1fr;
+  grid-template-columns: 96px minmax(0, 1fr);
   gap: 12px;
   align-items: baseline;
   min-width: 0;

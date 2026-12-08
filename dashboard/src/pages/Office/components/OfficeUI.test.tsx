@@ -10,6 +10,7 @@ import RuleBody from "./RuleBody";
 import ProjectionTable from "./ProjectionTable";
 import RuleTree, { type TreeNode } from "./RuleTree";
 import StatusChip from "./StatusChip";
+import { PanelList } from "./PanelShell";
 
 const rule: OfficeRuleSpec = {
   rule_id: "rule-1",
@@ -41,6 +42,75 @@ const conflictProjection: OfficeRuleProjection = {
   detail: longDetail,
   updated_at: 4,
 };
+
+describe("office tree and panel", () => {
+  const tree: TreeNode[] = [
+    {
+      id: "root",
+      name: "办公区",
+      kind: "root",
+      meta: "运行中",
+      children: [
+        {
+          id: "group:rules",
+          name: "规则",
+          kind: "dir",
+          meta: "2 条",
+          children: [
+            { id: "rule:1", name: "交付纪律", kind: "rule", meta: "v3" },
+            { id: "rule:2", name: "安全边界", kind: "rule", meta: "v1" },
+          ],
+        },
+      ],
+    },
+  ];
+
+  it("folds a subtree on the toggle and unfolds it again", async () => {
+    render(<RuleTree nodes={tree} selectedId={null} onSelect={() => {}} />);
+    expect(screen.getByText("交付纪律")).toBeTruthy();
+
+    const toggles = screen
+      .getAllByRole("button")
+      .filter((button) => button.hasAttribute("aria-expanded"));
+    // the root and the group both have children — two fold toggles
+    expect(toggles.length).toBe(2);
+    expect(toggles[0].getAttribute("aria-expanded")).toBe("true");
+
+    await userEvent.click(toggles[1]);
+
+    expect(screen.queryByText("交付纪律")).toBeNull();
+    expect(screen.getByText("规则")).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("button")
+        .filter((button) => button.hasAttribute("aria-expanded"))[1]
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+
+    await userEvent.click(
+      screen
+        .getAllByRole("button")
+        .filter((button) => button.hasAttribute("aria-expanded"))[1],
+    );
+    expect(screen.getByText("交付纪律")).toBeTruthy();
+  });
+
+  it("lists a folder's content, one row per thing", async () => {
+    const onSelect = vi.fn();
+    render(
+      <PanelList
+        items={[
+          { id: "rule:1", name: "交付纪律", meta: "v3" },
+          { id: "rule:2", name: "安全边界", meta: "v1" },
+        ]}
+        onSelect={onSelect}
+      />,
+    );
+    expect(screen.getAllByRole("button").length).toBe(2);
+    await userEvent.click(screen.getByText("安全边界"));
+    expect(onSelect).toHaveBeenCalledWith("rule:2");
+  });
+});
 
 describe("office status marker", () => {
   it("shows exactly one status marker on a card, with an icon and a text", () => {

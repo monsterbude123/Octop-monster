@@ -427,6 +427,31 @@ export function findNode(
   return walk(nodes);
 }
 
+/**
+ * How many nodes the search text hits, and how many there are in all.
+ *
+ * The tree dims what does not match, so the reader has to be told how much
+ * is left: "12 / 48" says more than a tree that silently stays dim.
+ */
+export function countMatches(
+  nodes: TreeNode[],
+  query: string,
+): { matched: number; total: number } {
+  const needle = query.trim().toLowerCase();
+  let matched = 0;
+  let total = 0;
+  const walk = (list: TreeNode[]) => {
+    for (const node of list) {
+      total += 1;
+      const haystack = `${node.name} ${node.meta ?? ""}`.toLowerCase();
+      if (needle && haystack.includes(needle)) matched += 1;
+      walk(node.children ?? []);
+    }
+  };
+  walk(nodes);
+  return { matched, total };
+}
+
 /** The path of a node, root first — the breadcrumb of the panel. */
 export function nodePath(nodes: TreeNode[], id: string | null): TreeNode[] {
   const walk = (list: TreeNode[], trail: TreeNode[]): TreeNode[] | null => {
