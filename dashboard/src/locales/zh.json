@@ -8988,10 +8988,17 @@
       "counts": "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
       "expand": "展开",
       "collapse": "收起",
-      "matches": "匹配 {{n}} / {{total}}"
+      "matches": "匹配 {{n}} / {{total}}",
+      "viewTree": "树形",
+      "viewList": "列表",
+      "expandAll": "全部展开",
+      "collapseAll": "全部收起"
     },
     "panel": {
       "content": "内容",
+      "approval": "审批",
+      "approvalEmpty": "这个节点没有待审内容",
+      "itemCount": "条目",
       "ledger": "投影台账",
       "ledgerEmpty": "全部落点已投影生效",
       "ledgerTitle": "投影台账 · 异常",
@@ -9012,6 +9019,7 @@
     "subtitle": "容器 / 宿主机层：全局规则、全局 skills、共享资产与 bot 名册",
     "identity": {
       "title": "实例身份",
+      "lead": "这一层的东西对每一个 bot 都生效",
       "status": "状态",
       "ok": "运行中",
       "unknown": "未知",
@@ -9057,6 +9065,7 @@
       "projection": "投影状态",
       "version": "版本",
       "author": "提交人",
+      "reviewer": "审核人",
       "scopeKey": "作用域定位",
       "noProjection": "尚未投影到任何落点",
       "targets": "落点",

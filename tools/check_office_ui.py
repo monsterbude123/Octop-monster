@@ -13,6 +13,9 @@ for. Six assertions, each of them about a defect that really happened:
 7. no hard coded label width      — the tree label width comes from the layout
 8. no silent load failure         — a failed load must be reported, not read as empty
 9. no midpoint tree order         — the rows of the tree are in document order
+10. approval single owner          — the review action has one owner
+11. panel facts first              — the panel starts with the node, not buttons
+12. review state machine            — the review buttons follow the backend states
 7. no hard coded label width      — the tree label width comes from the layout,
                                      a fixed pixel value makes two columns collide
 
@@ -294,6 +297,150 @@ def check_no_hardcoded_label_width(root: Path) -> list[Violation]:
     return out
 
 
+
+def check_approval_has_one_owner(root: Path) -> list[Violation]:
+    """
+    The review action had two owners: the page and the pending panel. Two
+    owners mean two places where the words after an approval can drift, and
+    the reader cannot tell which one is the truth. The calls belong to
+    components/approval.ts and to nobody else.
+    """
+    out: list[Violation] = []
+    owner = root / "components" / "approval.ts"
+    if not owner.exists():
+        out.append(
+            Violation(
+                "approval-single-owner",
+                "components/approval.ts",
+                0,
+                "the owner of the review actions is missing",
+            )
+        )
+        return out
+    for path in _source_files(root):
+        if path.suffix not in {".tsx", ".ts"}:
+            continue
+        if path.name == "approval.ts":
+            continue
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8", errors="replace").splitlines(),
+            start=1,
+        ):
+            if re.search(r"officeRulesApi\.(approve|reject)\b", line):
+                out.append(
+                    Violation(
+                        "approval-single-owner",
+                        _rel(root, path),
+                        index,
+                        "the review action is called here — it belongs to "
+                        "components/approval.ts",
+                    )
+                )
+    return out
+
+
+def check_panel_shows_facts_first(root: Path) -> list[Violation]:
+    """
+    The first thing on the panel has to be the node itself: its name, one
+    status marker and its main attributes. A panel that starts with a row of
+    buttons tells the reader what he can do before he knows what he is
+    looking at.
+    """
+    out: list[Violation] = []
+    shell = root / "components" / "PanelShell.tsx"
+    if not shell.exists():
+        out.append(
+            Violation(
+                "panel-facts-first",
+                "components/PanelShell.tsx",
+                0,
+                "the panel skeleton owner is missing",
+            )
+        )
+        return out
+    text = shell.read_text(encoding="utf-8", errors="replace")
+    if "facts" not in text:
+        out.append(
+            Violation(
+                "panel-facts-first",
+                "components/PanelShell.tsx",
+                0,
+                "the panel has no facts slot — the attributes must come "
+                "before the content",
+            )
+        )
+    # the old band of buttons above the panel is gone
+    for path in _source_files(root):
+        if path.suffix not in {".less", ".css"}:
+            continue
+        if re.search(r"^\s*\.panelActions\s*[,{]", path.read_text(encoding="utf-8", errors="replace"), re.M):
+            out.append(
+                Violation(
+                    "panel-facts-first",
+                    _rel(root, path),
+                    0,
+                    "a band of buttons above the panel is back — the actions "
+                    "belong to the head of the node",
+                )
+            )
+    return out
+
+
+def check_review_state_machine(root: Path) -> list[Violation]:
+    """
+    The backend only accepts a **draft** for submit and a **pending** rule
+    for approve / reject (src/octop/infra/agents/office/rules.py). A button
+    that is visible but always fails with a 400 is worse than no button, so
+    the states come from one owner: components/approval.ts.
+    """
+    out: list[Violation] = []
+    owner = root / "components" / "approval.ts"
+    if not owner.exists():
+        out.append(
+            Violation(
+                "review-state-machine",
+                "components/approval.ts",
+                0,
+                "the owner of the review states is missing",
+            )
+        )
+        return out
+    text = owner.read_text(encoding="utf-8", errors="replace")
+    for name in ("canSubmit", "canApprove", "canReject"):
+        if name not in text:
+            out.append(
+                Violation(
+                    "review-state-machine",
+                    "components/approval.ts",
+                    0,
+                    f"{name} is missing — the buttons must follow the backend "
+                    "state machine",
+                )
+            )
+    for path in _source_files(root):
+        if path.suffix not in {".tsx", ".ts"}:
+            continue
+        if path.name in {"approval.ts", "approval.tsx"}:
+            continue
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8", errors="replace").splitlines(),
+            start=1,
+        ):
+            if re.search(r'\.status\s*===\s*"pending"', line) and re.search(
+                r"approve|reject", line, re.IGNORECASE
+            ):
+                out.append(
+                    Violation(
+                        "review-state-machine",
+                        _rel(root, path),
+                        index,
+                        "the review button decides the state here — use the "
+                        "canApprove / canReject owners",
+                    )
+                )
+    return out
+
+
 CHECKS = (
     ("no-hardcoded-token-fallback", check_no_hardcoded_token_fallback),
     ("no-antd-empty", check_no_antd_empty),
@@ -304,6 +451,9 @@ CHECKS = (
     ("no-hardcoded-label-width", check_no_hardcoded_label_width),
     ("no-silent-load-failure", check_no_silent_load_failure),
     ("no-midpoint-tree-order", check_no_midpoint_tree_order),
+    ("approval-single-owner", check_approval_has_one_owner),
+    ("panel-facts-first", check_panel_shows_facts_first),
+    ("review-state-machine", check_review_state_machine),
 )
 
 
@@ -361,6 +511,21 @@ MUTATIONS: tuple[tuple[str, str, str], ...] = (
         "no-midpoint-tree-order",
         "components/RuleTree.tsx",
         "const injected = (a.y + b.y) / 2;\n",
+    ),
+    (
+        "approval-single-owner",
+        "index.tsx",
+        "export const Injected = officeRulesApi.approve('rule-1');\n",
+    ),
+    (
+        "panel-facts-first",
+        "index.module.less",
+        ".panelActions { display: flex; }\n",
+    ),
+    (
+        "review-state-machine",
+        "index.tsx",
+        "export const Injected = rule.status === \"pending\" ? approveRule : rejectRule;\n",
     ),
 )
 

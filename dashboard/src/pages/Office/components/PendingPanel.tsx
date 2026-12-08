@@ -23,12 +23,12 @@ import { EmptyState } from "../../../components/EmptyState";
 import { ListSkeleton } from "../../../components/Skeleton";
 import { officeRulesApi } from "../../../api/modules/officeRules";
 import type {
-  OfficeApproveResult,
   OfficeRuleDetail,
   OfficeRuleSpec,
 } from "../../../api/types/officeRules";
 import type { OctopAgent } from "../../../context/AgentContext";
 import { buildUnifiedDiff } from "../../../utils/officeDiff";
+import { approveRule, canApprove, canReject, rejectRule } from "./approval";
 import {
   loadEffectiveBaseline,
   type EffectiveBaseline,
@@ -119,10 +119,7 @@ export default function PendingPanel({
     async (rule: OfficeRuleSpec) => {
       setBusyId(rule.rule_id);
       try {
-        const result: OfficeApproveResult = await officeRulesApi.approve(
-          rule.rule_id,
-        );
-        reportApproval(result, tRef.current);
+        await approveRule(rule, tRef.current);
         setSelected(null);
         await load();
         onReviewed?.();
@@ -142,8 +139,7 @@ export default function PendingPanel({
     if (!rejectTarget) return;
     setRejecting(true);
     try {
-      await officeRulesApi.reject(rejectTarget.rule_id, rejectReason.trim());
-      message.success(tRef.current("office.pending.rejectOk", "已驳回"));
+      await rejectRule(rejectTarget, rejectReason.trim(), tRef.current);
       setRejectTarget(null);
       setRejectReason("");
       setSelected(null);
@@ -202,26 +198,30 @@ export default function PendingPanel({
                 </span>
               </button>
               <div className={styles.pendingActions}>
-                <Button
-                  type="primary"
-                  size="small"
-                  loading={busyId === rule.rule_id}
-                  onClick={() => void approve(rule)}
-                >
-                  {t("office.pending.approve", "批准")}
-                </Button>
-                <Button
-                  type="text"
-                  size="small"
-                  danger
-                  disabled={busyId === rule.rule_id}
-                  onClick={() => {
-                    setRejectTarget(rule);
-                    setRejectReason("");
-                  }}
-                >
-                  {t("office.pending.reject", "驳回")}
-                </Button>
+                {canApprove(rule.status) ? (
+                  <Button
+                    type="primary"
+                    size="small"
+                    loading={busyId === rule.rule_id}
+                    onClick={() => void approve(rule)}
+                  >
+                    {t("office.pending.approve", "批准")}
+                  </Button>
+                ) : null}
+                {canReject(rule.status) ? (
+                  <Button
+                    type="text"
+                    size="small"
+                    danger
+                    disabled={busyId === rule.rule_id}
+                    onClick={() => {
+                      setRejectTarget(rule);
+                      setRejectReason("");
+                    }}
+                  >
+                    {t("office.pending.reject", "驳回")}
+                  </Button>
+                ) : null}
               </div>
             </li>
           ))}
@@ -343,37 +343,4 @@ export default function PendingPanel({
       </Modal>
     </div>
   );
-}
-
-/**
- * Report what the approval did — the projection may have failed or hit a
- * conflict even though the rule itself was approved.
- */
-function reportApproval(
-  result: OfficeApproveResult,
-  t: (key: string, fallback: string) => string,
-): void {
-  const failed = result.projections.filter((p) => p.state === "failed");
-  const conflict = result.projections.filter((p) => p.state === "conflict");
-  const stale = result.projections.filter((p) => p.state === "stale");
-
-  if (conflict.length > 0) {
-    message.warning(
-      t("office.pending.approveConflict", "已批准，但落点被改过，需人工处理"),
-    );
-    return;
-  }
-  if (failed.length > 0) {
-    message.warning(
-      t("office.pending.approveFailedProjection", "已批准，但投影失败"),
-    );
-    return;
-  }
-  if (stale.length > 0) {
-    message.warning(
-      t("office.pending.approveStale", "已批准，但落点内容已漂移"),
-    );
-    return;
-  }
-  message.success(t("office.pending.approveOk", "已批准并投影"));
 }

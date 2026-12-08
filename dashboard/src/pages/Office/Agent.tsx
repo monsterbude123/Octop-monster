@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
-import { Alert, Button, Drawer, Input } from "antd";
+import { Alert, Button, Drawer } from "antd";
 import PageShell from "../../layouts/PageShell";
 import { EmptyState } from "../../components/EmptyState";
 import { ListSkeleton } from "../../components/Skeleton";
@@ -54,18 +54,19 @@ import type {
   OfficeRuleSpec,
 } from "../../api/types/officeRules";
 import { useAgent } from "../../context/AgentContext";
+import ApprovalPanel from "./components/ApprovalPanel";
 import RuleCard from "./components/RuleCard";
 import RuleBody from "./components/RuleBody";
-import RuleTree from "./components/RuleTree";
+import TreePane from "./components/TreePane";
 import FactGrid from "./components/FactGrid";
 import PanelShell, { PanelList } from "./components/PanelShell";
 import { agentRootDir } from "./components/effectiveBaseline";
 import {
   buildAgentTree,
-  countMatches,
   findNode,
   groupProjections,
   nodePath,
+  ruleIdsUnder,
 } from "./components/officeTree";
 import styles from "./index.module.less";
 
@@ -109,7 +110,7 @@ export default function OfficeAgentPage() {
   const [skillLoading, setSkillLoading] = useState(false);
   const [skillError, setSkillError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>("agent");
-  const [query, setQuery] = useState("");
+  const [panelTab, setPanelTab] = useState<"content" | "approval">("content");
 
   const tRef = useRef(t);
   tRef.current = t;
@@ -311,8 +312,31 @@ export default function OfficeAgentPage() {
     void loadSkill(selectedSkillSlug);
   }, [selectedSkillSlug, loadSkill]);
 
+  /**
+   * The rules under the selected node — the scope of the approval tab.
+   */
+  const scopedRuleIds = useMemo(
+    () => new Set(ruleIdsUnder(selectedNode)),
+    [selectedNode],
+  );
+  const scopedRules = useMemo(
+    () => rules.filter((rule) => scopedRuleIds.has(rule.rule_id)),
+    [rules, scopedRuleIds],
+  );
+
   const panelBody = (() => {
     if (loading && rules.length === 0) return <ListSkeleton rows={4} />;
+
+    if (panelTab === "approval") {
+      return (
+        <ApprovalPanel
+          rules={scopedRules}
+          loading={loading}
+          onReviewed={() => void load()}
+        />
+      );
+    }
+
     if (!selectedNode) {
       return (
         <EmptyState
@@ -507,16 +531,20 @@ export default function OfficeAgentPage() {
         );
       }
       return (
-        <PanelShell title={skill.name}>
-          <FactGrid
-            items={[
-              { label: "slug", value: skill.slug ?? "-" },
-              {
-                label: t("office.agent.sourceLayer", "来源层"),
-                value: t("office.agent.own", "bot 级"),
-              },
-            ]}
-          />
+        <PanelShell
+          title={skill.name}
+          facts={
+            <FactGrid
+              items={[
+                { label: "slug", value: skill.slug ?? "-" },
+                {
+                  label: t("office.agent.sourceLayer", "来源层"),
+                  value: t("office.agent.own", "bot 级"),
+                },
+              ]}
+            />
+          }
+        >
           {skill.description ? (
             <p className={styles.panelProse}>{skill.description}</p>
           ) : null}
@@ -565,8 +593,10 @@ export default function OfficeAgentPage() {
         );
       }
       return (
-        <PanelShell title={sub.name}>
-          <FactGrid items={[{ label: "slug", value: sub.slug }]} />
+        <PanelShell
+          title={sub.name}
+          facts={<FactGrid items={[{ label: "slug", value: sub.slug }]} />}
+        >
           {sub.description ? (
             <p className={styles.panelProse}>{sub.description}</p>
           ) : null}
@@ -620,13 +650,16 @@ export default function OfficeAgentPage() {
           title={t("office.agent.memory", "记忆")}
           lead={t("office.agent.memoryLead", "它记住的东西")}
         >
-          <FactGrid
-            items={[
-              { label: "atoms", value: memory.atoms },
-              { label: "entities", value: memory.entities },
-              { label: "episodes", value: memory.episodes },
-            ]}
-          />
+          facts=
+          {
+            <FactGrid
+              items={[
+                { label: "atoms", value: memory.atoms },
+                { label: "entities", value: memory.entities },
+                { label: "episodes", value: memory.episodes },
+              ]}
+            />
+          }
         </PanelShell>
       );
     }
@@ -664,25 +697,27 @@ export default function OfficeAgentPage() {
       <PanelShell
         title={agent?.name ?? t("office.agent.title", "bot")}
         lead={oneJob ?? agent?.description ?? undefined}
+        facts={
+          <FactGrid
+            items={[
+              {
+                label: t("office.agent.workspace", "办公工作区"),
+                value:
+                  agentRootDir(agent ?? agents[0]) ??
+                  t("office.roster.workspaceUnknown", "未绑定工作区"),
+              },
+              {
+                label: t("office.agent.threads", "回合"),
+                value: threads.length,
+              },
+              {
+                label: t("office.agent.events", "事件数"),
+                value: events.length,
+              },
+            ]}
+          />
+        }
       >
-        <FactGrid
-          items={[
-            {
-              label: t("office.agent.workspace", "办公工作区"),
-              value:
-                agentRootDir(agent ?? agents[0]) ??
-                t("office.roster.workspaceUnknown", "未绑定工作区"),
-            },
-            {
-              label: t("office.agent.threads", "回合"),
-              value: threads.length,
-            },
-            {
-              label: t("office.agent.events", "事件数"),
-              value: events.length,
-            },
-          ]}
-        />
         <h3 className={styles.panelSectionTitle}>
           {t("office.agent.capabilities", "能力")}
         </h3>
@@ -722,11 +757,6 @@ export default function OfficeAgentPage() {
     );
   })();
 
-  const { matched, total } = useMemo(
-    () => countMatches(tree, query),
-    [tree, query],
-  );
-
   return (
     <PageShell
       title={agent?.name ?? t("office.agent.title", "bot")}
@@ -738,51 +768,61 @@ export default function OfficeAgentPage() {
       }
     >
       <div className={styles.workbench}>
-        <section className={styles.treePane}>
-          <div className={styles.treeHead}>
-            <h2 className={styles.treeTitle}>
-              {t("office.tree.title", "规则树")}
-            </h2>
-            <Input
-              size="small"
-              allowClear
-              value={query}
-              placeholder={t("office.tree.search", "搜索文件 / 规则")}
-              aria-label={t("office.tree.search", "搜索文件 / 规则")}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            {query ? (
-              <span className={styles.treeMatchCount}>
-                {t("office.tree.matches", "匹配 {{n}} / {{total}}", {
-                  n: matched,
-                  total,
-                })}
-              </span>
-            ) : null}
-          </div>
-          <div className={styles.treeBody}>
-            <RuleTree
-              nodes={tree}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              query={query}
-              ariaLabel={t("office.tree.title", "规则树")}
-            />
-          </div>
-          <div className={styles.treeFoot}>
-            {t(
-              "office.tree.counts",
-              "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
-              {
-                n: rules.length,
-                p: rules.filter((rule) => rule.status === "pending").length,
-                a: projections.filter((p) => p.state !== "applied").length,
-              },
-            )}
-          </div>
-        </section>
+        <TreePane
+          nodes={tree}
+          selectedId={selectedId}
+          onSelect={(id) => {
+            setSelectedId(id);
+            setPanelTab("content");
+          }}
+          footer={t(
+            "office.tree.counts",
+            "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
+            {
+              n: rules.length,
+              p: rules.filter((rule) => rule.status === "pending").length,
+              a: projections.filter((p) => p.state !== "applied").length,
+            },
+          )}
+        />
 
         <section className={styles.panelPane}>
+          <div className={styles.panelHead}>
+            <div className={styles.panelTabs}>
+              <button
+                type="button"
+                className={
+                  panelTab === "content"
+                    ? `${styles.panelTab} ${styles.panelTabOn}`
+                    : styles.panelTab
+                }
+                aria-pressed={panelTab === "content"}
+                onClick={() => setPanelTab("content")}
+              >
+                {t("office.panel.content", "内容")}
+              </button>
+              <button
+                type="button"
+                className={
+                  panelTab === "approval"
+                    ? `${styles.panelTab} ${styles.panelTabOn}`
+                    : styles.panelTab
+                }
+                aria-pressed={panelTab === "approval"}
+                onClick={() => setPanelTab("approval")}
+              >
+                {t("office.panel.approval", "审批")}
+                {scopedRules.some((rule) => rule.status === "pending") ? (
+                  <span className={styles.panelTabBadge}>
+                    {
+                      scopedRules.filter((rule) => rule.status === "pending")
+                        .length
+                    }
+                  </span>
+                ) : null}
+              </button>
+            </div>
+          </div>
           <div className={styles.panelCrumb}>
             {trail.map((node, index) => (
               <span key={node.id}>

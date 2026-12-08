@@ -452,6 +452,23 @@ export function countMatches(
   return { matched, total };
 }
 
+/**
+ * The rule ids under a node, the node itself included.
+ *
+ * The review tab of the panel is scoped to what the reader selected: a rule
+ * shows its own review, a folder shows the review of the rules inside it.
+ */
+export function ruleIdsUnder(node: TreeNode | null): string[] {
+  if (!node) return [];
+  const ids: string[] = [];
+  const walk = (current: TreeNode) => {
+    if (current.id.startsWith("rule:")) ids.push(current.id.slice(5));
+    for (const child of current.children ?? []) walk(child);
+  };
+  walk(node);
+  return ids;
+}
+
 /** The path of a node, root first — the breadcrumb of the panel. */
 export function nodePath(nodes: TreeNode[], id: string | null): TreeNode[] {
   const walk = (list: TreeNode[], trail: TreeNode[]): TreeNode[] | null => {

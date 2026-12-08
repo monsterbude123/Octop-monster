@@ -45,6 +45,20 @@
   border-bottom: 1px solid var(--fn-border-secondary);
 }
 
+.treeHeadRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.treeTools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
 .treeTitle {
   margin: 0;
   white-space: nowrap;
@@ -196,6 +210,60 @@
   white-space: nowrap;
 }
 
+/* The list view: the same nodes as rows, always open, for scanning.
+   The canvas is the drawing; this is the reading. */
+.treeList {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.treeListRow {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.treeListLabel {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--fn-radius-sm);
+  background: transparent;
+  padding: 4px 8px;
+  font-family: var(--fn-font-mono);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--fn-text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color var(--fn-transition-fast),
+    opacity var(--fn-transition-fast);
+}
+
+.treeListLabel:hover {
+  color: var(--fn-text-primary);
+  background: var(--fn-bg-tertiary);
+}
+
+.treeListLabel:focus-visible {
+  outline: 1px solid var(--office-accent);
+  outline-offset: 1px;
+}
+
+.treeListRowSelected .treeListLabel {
+  color: var(--fn-text-primary);
+  box-shadow: inset 2px 0 0 var(--office-accent);
+}
+
 // --- 右：内容面板 -----------------------------------------------------------
 
 .panelPane {
@@ -244,6 +312,22 @@
   border-bottom-color: var(--office-accent);
 }
 
+.panelTabBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: var(--fn-radius-full);
+  background: var(--fn-color-warning-light);
+  color: var(--fn-color-warning-text);
+  font-size: 10px;
+  font-family: var(--fn-font-mono);
+  line-height: 1;
+}
+
 .panelCrumb {
   flex: none;
   padding: 8px 16px 0;
@@ -268,14 +352,6 @@
 
 .panelCrumbLink:hover {
   color: var(--office-accent);
-}
-
-.panelActions {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 10px 16px 0;
 }
 
 .panelBody {
@@ -442,6 +518,13 @@
 .panelShellActions {
   display: flex;
   align-items: center;
+  gap: 8px;
+}
+
+/* The main attributes of the node — the first thing on the panel. */
+.panelShellFacts {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 
@@ -732,6 +815,69 @@
 
 .modalFieldWide {
   grid-column: 1 / -1;
+}
+
+// --- 审批面板（面板内的审批 tab） ---------------------------------------------
+
+.approvalPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.approvalList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.approvalRow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+}
+
+.approvalHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.approvalTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fn-text-primary);
+}
+
+.approvalMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--fn-text-tertiary);
+}
+
+.approvalNote {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--fn-text-secondary);
+  white-space: normal;
+  word-break: break-word;
+}
+
+.approvalActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 // --- 待审面板 ---------------------------------------------------------------

@@ -11,6 +11,7 @@ import ProjectionTable from "./ProjectionTable";
 import RuleTree, { type TreeNode } from "./RuleTree";
 import StatusChip from "./StatusChip";
 import { PanelList } from "./PanelShell";
+import { ruleIdsUnder } from "./officeTree";
 
 const rule: OfficeRuleSpec = {
   rule_id: "rule-1",
@@ -212,5 +213,103 @@ describe("office rule tree", () => {
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /交付纪律/ }));
     expect(onSelect).toHaveBeenCalledWith("rule");
+  });
+});
+
+describe("office tree views", () => {
+  const tree: TreeNode[] = [
+    {
+      id: "root",
+      name: "办公区",
+      kind: "root",
+      children: [
+        {
+          id: "group:rules",
+          name: "规则",
+          kind: "dir",
+          children: [
+            { id: "rule:1", name: "交付纪律", kind: "rule", meta: "v3" },
+          ],
+        },
+      ],
+    },
+  ];
+
+  it("switches between the drawn tree and the list of rows", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <RuleTree
+        nodes={tree}
+        selectedId={null}
+        onSelect={() => {}}
+        view="tree"
+      />,
+    );
+    expect(screen.getByText("交付纪律")).toBeTruthy();
+
+    rerender(
+      <RuleTree
+        nodes={tree}
+        selectedId={null}
+        onSelect={() => {}}
+        view="list"
+      />,
+    );
+    // the list reads as rows — the canvas is not there any more
+    expect(document.querySelector('canvas[class*="treeCanvas"]')).toBeNull();
+    expect(screen.getByText("交付纪律")).toBeTruthy();
+    void user;
+  });
+
+  it("folds everything and opens everything again", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <RuleTree
+        nodes={tree}
+        selectedId={null}
+        onSelect={() => {}}
+        foldCommand={{ action: "collapse", seq: 1 }}
+      />,
+    );
+    expect(screen.queryByText("交付纪律")).toBeNull();
+
+    rerender(
+      <RuleTree
+        nodes={tree}
+        selectedId={null}
+        onSelect={() => {}}
+        foldCommand={{ action: "expand", seq: 2 }}
+      />,
+    );
+    expect(screen.getByText("交付纪律")).toBeTruthy();
+    void user;
+  });
+});
+
+describe("office approval scope", () => {
+  it("collects the rules under the selected node", () => {
+    const tree: TreeNode[] = [
+      {
+        id: "root",
+        name: "办公区",
+        kind: "root",
+        children: [
+          {
+            id: "group:rules",
+            name: "规则",
+            kind: "dir",
+            children: [
+              { id: "rule:1", name: "交付纪律", kind: "rule" },
+              { id: "rule:2", name: "安全边界", kind: "rule" },
+            ],
+          },
+          { id: "bot:1", name: "worker", kind: "bot" },
+        ],
+      },
+    ];
+    expect(ruleIdsUnder(tree[0])).toEqual(["1", "2"]);
+    expect(ruleIdsUnder(tree[0].children![0])).toEqual(["1", "2"]);
+    expect(ruleIdsUnder(tree[0].children![1])).toEqual([]);
+    expect(ruleIdsUnder(null)).toEqual([]);
   });
 });

@@ -37,25 +37,27 @@ import type {
 } from "../../api/types/officeRules";
 import type { SkillPackage } from "../../api/types/skillPackage";
 import { useAgent } from "../../context/AgentContext";
+import ApprovalPanel from "./components/ApprovalPanel";
+import { canSubmit } from "./components/approval";
 import PendingPanel from "./components/PendingPanel";
 import RuleCard from "./components/RuleCard";
-import RuleTree from "./components/RuleTree";
+import TreePane from "./components/TreePane";
 import StatusChip from "./components/StatusChip";
 import FactGrid from "./components/FactGrid";
-import PanelShell, { PanelList } from "./components/PanelShell";
+import PanelShell, { ActionMenu, PanelList } from "./components/PanelShell";
 import { agentRootDir } from "./components/effectiveBaseline";
 import {
   buildOfficeTree,
-  countMatches,
   findNode,
   groupProjections,
   nodePath,
+  ruleIdsUnder,
 } from "./components/officeTree";
 import { scopeLabel } from "./components/labels";
 import styles from "./index.module.less";
 
 type OfficeTab = "overview" | "pending";
-type PanelTab = "content" | "ledger";
+type PanelTab = "content" | "approval" | "ledger";
 
 const SCOPE_OPTIONS: { value: OfficeRuleScope; label: string }[] = [
   { value: "office", label: "办公区级" },
@@ -75,7 +77,6 @@ export default function OfficePage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>("office");
-  const [query, setQuery] = useState("");
   const [panelTab, setPanelTab] = useState<PanelTab>("content");
   const [busy, setBusy] = useState(false);
 
@@ -86,8 +87,6 @@ export default function OfficePage() {
   const [createScopeKey, setCreateScopeKey] = useState("");
   const [createTitle, setCreateTitle] = useState("");
   const [createContent, setCreateContent] = useState("");
-  const [rejectTarget, setRejectTarget] = useState<OfficeRuleSpec | null>(null);
-  const [rejectReason, setRejectReason] = useState("");
 
   const tRef = useRef(t);
   tRef.current = t;
@@ -181,51 +180,6 @@ export default function OfficePage() {
     [load, run],
   );
 
-  const approveRule = useCallback(
-    (rule: OfficeRuleSpec) =>
-      run(async () => {
-        const result = await officeRulesApi.approve(rule.rule_id);
-        const failed = result.projections.filter((p) => p.state === "failed");
-        const conflict = result.projections.filter(
-          (p) => p.state === "conflict",
-        );
-        if (conflict.length > 0) {
-          message.warning(
-            tRef.current(
-              "office.pending.approveConflict",
-              "已批准，但落点被改过，需人工处理",
-            ),
-          );
-        } else if (failed.length > 0) {
-          message.warning(
-            tRef.current(
-              "office.pending.approveFailedProjection",
-              "已批准，但投影失败",
-            ),
-          );
-        } else {
-          message.success(
-            tRef.current("office.pending.approveOk", "已批准并投影"),
-          );
-        }
-        await load();
-      }),
-    [load, run],
-  );
-
-  const rejectRule = useCallback(
-    () =>
-      run(async () => {
-        if (!rejectTarget) return;
-        await officeRulesApi.reject(rejectTarget.rule_id, rejectReason.trim());
-        message.success(tRef.current("office.pending.rejectOk", "已驳回"));
-        setRejectTarget(null);
-        setRejectReason("");
-        await load();
-      }),
-    [load, rejectReason, rejectTarget, run],
-  );
-
   const reconcileRule = useCallback(
     (rule: OfficeRuleSpec) =>
       run(async () => {
@@ -270,58 +224,55 @@ export default function OfficePage() {
     [createContent, createScope, createScopeKey, createTitle, load, run],
   );
 
+  /**
+   * The actions of the selected rule.
+   *
+   * One primary action, the rest behind 更多 — and the review itself is not
+   * here: approving lives in the approval tab, so the reader never sees a
+   * green button before he knows what he is approving.
+   */
   const ruleActions = selectedRule ? (
-    <div className={styles.panelActions}>
-      <Button
-        size="small"
-        onClick={() => {
+    <ActionMenu
+      primary={{
+        label: t("office.rule.edit", "编辑内容"),
+        onClick: () => {
           setEditing(selectedRule);
           setEditText(selectedRule.content);
-        }}
-      >
-        {t("office.rule.edit", "编辑内容")}
-      </Button>
-      {selectedRule.status === "draft" || selectedRule.status === "rejected" ? (
-        <Button
-          size="small"
-          type="primary"
-          loading={busy}
-          onClick={() => void submitRule(selectedRule)}
-        >
-          {t("office.rule.submit", "提交待审")}
-        </Button>
-      ) : null}
-      {selectedRule.status === "pending" ? (
-        <>
-          <Button
-            size="small"
-            type="primary"
-            loading={busy}
-            onClick={() => void approveRule(selectedRule)}
-          >
-            {t("office.pending.approve", "批准")}
-          </Button>
-          <Button
-            size="small"
-            danger
-            onClick={() => {
-              setRejectTarget(selectedRule);
-              setRejectReason("");
-            }}
-          >
-            {t("office.rule.reject", "驳回（不删除）")}
-          </Button>
-        </>
-      ) : null}
-      <Button
-        size="small"
-        loading={busy}
-        onClick={() => void reconcileRule(selectedRule)}
-      >
-        {t("office.rule.reconcile", "对账落点")}
-      </Button>
-    </div>
+        },
+      }}
+      more={[
+        ...(canSubmit(selectedRule.status)
+          ? [
+              {
+                key: "submit",
+                label: t("office.rule.submit", "提交待审"),
+                onSelect: () => void submitRule(selectedRule),
+              },
+            ]
+          : []),
+        {
+          key: "reconcile",
+          label: t("office.rule.reconcile", "对账落点"),
+          onSelect: () => void reconcileRule(selectedRule),
+        },
+      ]}
+    />
   ) : null;
+
+  /**
+   * The rules under the selected node — the scope of the approval tab.
+   *
+   * A rule shows its own review, a folder shows the review of the rules
+   * inside it, the root shows all of them.
+   */
+  const scopedRuleIds = useMemo(
+    () => new Set(ruleIdsUnder(selectedNode)),
+    [selectedNode],
+  );
+  const scopedRules = useMemo(
+    () => rules.filter((rule) => scopedRuleIds.has(rule.rule_id)),
+    [rules, scopedRuleIds],
+  );
 
   const panelBody = (() => {
     if (loading && rules.length === 0) {
@@ -368,6 +319,16 @@ export default function OfficePage() {
       );
     }
 
+    if (panelTab === "approval") {
+      return (
+        <ApprovalPanel
+          rules={scopedRules}
+          loading={loading}
+          onReviewed={() => void load()}
+        />
+      );
+    }
+
     if (!selectedNode) {
       return (
         <EmptyState
@@ -378,14 +339,27 @@ export default function OfficePage() {
     }
 
     const id = selectedNode.id;
+    const children = selectedNode.children ?? [];
 
     // A folder lists its content. Clicking one used to fall through to the
     // page's default panel, which told the reader nothing.
     if (id.startsWith("group:")) {
       return (
-        <PanelShell title={selectedNode.name}>
+        <PanelShell
+          title={selectedNode.name}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t("office.panel.itemCount", "条目"),
+                  value: children.length,
+                },
+              ]}
+            />
+          }
+        >
           <PanelList
-            items={(selectedNode.children ?? []).map((child) => ({
+            items={children.map((child) => ({
               id: child.id,
               name: child.name,
               meta: child.meta,
@@ -398,47 +372,49 @@ export default function OfficePage() {
 
     if (id === "office") {
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>
-            {t("office.identity.title", "实例身份")}
-          </h3>
-          <FactGrid
-            items={[
-              {
-                label: t("office.identity.status", "状态"),
-                value: health?.ok
-                  ? t("office.identity.ok", "运行中")
-                  : t("office.identity.unknown", "未知"),
-              },
-              {
-                label: t("office.identity.db", "数据库"),
-                value: health?.db
-                  ? t("office.identity.connected", "已连接")
-                  : t("office.identity.unknown", "未知"),
-              },
-              {
-                label: t("office.identity.users", "用户数"),
-                value: health?.users_loaded ?? "-",
-              },
-              {
-                label: t("office.identity.agents", "bot 数"),
-                value: health?.agents_running ?? "-",
-              },
-              {
-                label: t("office.identity.channels", "通道"),
-                value: health?.channels?.length ?? 0,
-              },
-              {
-                label: t("office.rules.title", "全局规则"),
-                value: rules.length,
-              },
-            ]}
-          />
+        <PanelShell
+          title={t("office.title", "办公区")}
+          lead={t("office.identity.lead", "这一层的东西对每一个 bot 都生效")}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t("office.identity.status", "状态"),
+                  value: health?.ok
+                    ? t("office.identity.ok", "运行中")
+                    : t("office.identity.unknown", "未知"),
+                },
+                {
+                  label: t("office.identity.db", "数据库"),
+                  value: health?.db
+                    ? t("office.identity.connected", "已连接")
+                    : t("office.identity.unknown", "未知"),
+                },
+                {
+                  label: t("office.identity.users", "用户数"),
+                  value: health?.users_loaded ?? "-",
+                },
+                {
+                  label: t("office.identity.agents", "bot 数"),
+                  value: health?.agents_running ?? "-",
+                },
+                {
+                  label: t("office.identity.channels", "通道"),
+                  value: health?.channels?.length ?? 0,
+                },
+                {
+                  label: t("office.rules.title", "全局规则"),
+                  value: rules.length,
+                },
+              ]}
+            />
+          }
+        >
           <h3 className={styles.panelSectionTitle}>
             {t("office.panel.directories", "目录内容")}
           </h3>
           <ul className={styles.panelList}>
-            {(selectedNode.children ?? []).map((child) => (
+            {children.map((child) => (
               <li key={child.id}>
                 <button
                   type="button"
@@ -451,7 +427,7 @@ export default function OfficePage() {
               </li>
             ))}
           </ul>
-        </div>
+        </PanelShell>
       );
     }
 
@@ -467,10 +443,23 @@ export default function OfficePage() {
         );
       }
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>
-            {scopeLabel(scope, t)} · {own.length}
-          </h3>
+        <PanelShell
+          title={scopeLabel(scope, t)}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t("office.rules.title", "全局规则"),
+                  value: own.length,
+                },
+                {
+                  label: t("office.tabs.pending", "待审"),
+                  value: own.filter((rule) => rule.status === "pending").length,
+                },
+              ]}
+            />
+          }
+        >
           <div className={styles.ruleList}>
             {own.map((rule) => (
               <RuleCard
@@ -480,7 +469,7 @@ export default function OfficePage() {
               />
             ))}
           </div>
-        </div>
+        </PanelShell>
       );
     }
 
@@ -490,6 +479,7 @@ export default function OfficePage() {
           <RuleCard
             rule={selectedRule}
             projections={projectionsByRule.get(selectedRule.rule_id) ?? []}
+            actions={ruleActions}
           />
         </div>
       );
@@ -499,25 +489,28 @@ export default function OfficePage() {
       const path = id.slice("ws:".length);
       const members = agents.filter((agent) => agentRootDir(agent) === path);
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>{path}</h3>
-          <FactGrid
-            items={[
-              {
-                label: t("office.tree.bots", "bot"),
-                value: members.length,
-              },
-              {
-                label: t("office.workspace.rules", "工作区规则"),
-                value: rules.filter(
-                  (rule) =>
-                    rule.scope === "workspace" &&
-                    rule.scope_key.replace(/\\/g, "/") ===
-                      path.replace(/\\/g, "/"),
-                ).length,
-              },
-            ]}
-          />
+        <PanelShell
+          title={path}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t("office.tree.bots", "bot"),
+                  value: members.length,
+                },
+                {
+                  label: t("office.workspace.rules", "工作区规则"),
+                  value: rules.filter(
+                    (rule) =>
+                      rule.scope === "workspace" &&
+                      rule.scope_key.replace(/\\/g, "/") ===
+                        path.replace(/\\/g, "/"),
+                  ).length,
+                },
+              ]}
+            />
+          }
+        >
           <ul className={styles.panelList}>
             {members.map((agent) => (
               <li key={agent.agent_id}>
@@ -530,7 +523,7 @@ export default function OfficePage() {
               </li>
             ))}
           </ul>
-        </div>
+        </PanelShell>
       );
     }
 
@@ -549,32 +542,34 @@ export default function OfficePage() {
         (agent.skill_package_ids ?? []).includes(pkg.id),
       ).length;
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>{pkg.name}</h3>
-          <FactGrid
-            items={[
-              {
-                label: t("office.skills.count", "skill 数"),
-                value: pkg.skill_count,
-              },
-              {
-                label: t("office.skills.mountStatus", "挂载状态"),
-                value:
-                  mounted > 0
-                    ? t("office.skills.mounted", "已挂载 {{n}} 个 bot", {
-                        n: mounted,
-                      })
-                    : t("office.skills.unmounted", "未挂载"),
-              },
-              {
-                label: t("office.assets.shared", "共享"),
-                value: pkg.shared
-                  ? t("office.assets.yes", "是")
-                  : t("office.assets.no", "否"),
-              },
-            ]}
-          />
-        </div>
+        <PanelShell
+          title={pkg.name}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t("office.skills.count", "skill 数"),
+                  value: pkg.skill_count,
+                },
+                {
+                  label: t("office.skills.mountStatus", "挂载状态"),
+                  value:
+                    mounted > 0
+                      ? t("office.skills.mounted", "已挂载 {{n}} 个 bot", {
+                          n: mounted,
+                        })
+                      : t("office.skills.unmounted", "未挂载"),
+                },
+                {
+                  label: t("office.assets.shared", "共享"),
+                  value: pkg.shared
+                    ? t("office.assets.yes", "是")
+                    : t("office.assets.no", "否"),
+                },
+              ]}
+            />
+          }
+        />
       );
     }
 
@@ -590,41 +585,55 @@ export default function OfficePage() {
         );
       }
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>{agent.name}</h3>
-          <FactGrid
-            items={[
-              {
-                label: t("office.roster.workspace", "办公工作区"),
-                value:
-                  agentRootDir(agent) ??
-                  t("office.roster.workspaceUnknown", "未绑定工作区"),
-              },
-              {
-                label: t("office.agent.own", "bot 级"),
-                value: rules.filter(
-                  (rule) =>
-                    rule.scope === "agent" && rule.scope_key === agentId,
-                ).length,
-              },
-            ]}
-          />
+        <PanelShell
+          title={agent.name}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t("office.roster.workspace", "办公工作区"),
+                  value:
+                    agentRootDir(agent) ??
+                    t("office.roster.workspaceUnknown", "未绑定工作区"),
+                },
+                {
+                  label: t("office.agent.own", "bot 级"),
+                  value: rules.filter(
+                    (rule) =>
+                      rule.scope === "agent" && rule.scope_key === agentId,
+                  ).length,
+                },
+              ]}
+            />
+          }
+        >
           <Link
             className={styles.panelLink}
             to={`/office/agents/${encodeURIComponent(agentId)}`}
           >
             {t("office.roster.open", "进入")}
           </Link>
-        </div>
+        </PanelShell>
       );
     }
 
     // a group node — list its children
     return (
-      <div className={styles.panelSection}>
-        <h3 className={styles.panelSectionTitle}>{selectedNode.name}</h3>
+      <PanelShell
+        title={selectedNode.name}
+        facts={
+          <FactGrid
+            items={[
+              {
+                label: t("office.panel.itemCount", "条目"),
+                value: children.length,
+              },
+            ]}
+          />
+        }
+      >
         <ul className={styles.panelList}>
-          {(selectedNode.children ?? []).map((child) => (
+          {children.map((child) => (
             <li key={child.id}>
               <button
                 type="button"
@@ -637,7 +646,7 @@ export default function OfficePage() {
             </li>
           ))}
         </ul>
-      </div>
+      </PanelShell>
     );
   })();
 
@@ -646,11 +655,6 @@ export default function OfficePage() {
     pending: rules.filter((rule) => rule.status === "pending").length,
     abnormal: projections.filter((p) => p.state !== "applied").length,
   };
-
-  const { matched, total } = useMemo(
-    () => countMatches(tree, query),
-    [tree, query],
-  );
 
   return (
     <PageShell.Tabbed
@@ -673,52 +677,23 @@ export default function OfficePage() {
     >
       {tab === "overview" ? (
         <div className={styles.workbench}>
-          <section className={styles.treePane}>
-            <div className={styles.treeHead}>
-              <h2 className={styles.treeTitle}>
-                {t("office.tree.title", "规则树")}
-              </h2>
-              <Input
-                size="small"
-                allowClear
-                value={query}
-                placeholder={t("office.tree.search", "搜索文件 / 规则")}
-                aria-label={t("office.tree.search", "搜索文件 / 规则")}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {query ? (
-                <span className={styles.treeMatchCount}>
-                  {t("office.tree.matches", "匹配 {{n}} / {{total}}", {
-                    n: matched,
-                    total,
-                  })}
-                </span>
-              ) : null}
-            </div>
-            <div className={styles.treeBody}>
-              <RuleTree
-                nodes={tree}
-                selectedId={selectedId}
-                onSelect={(id) => {
-                  setSelectedId(id);
-                  setPanelTab("content");
-                }}
-                query={query}
-                ariaLabel={t("office.tree.title", "规则树")}
-              />
-            </div>
-            <div className={styles.treeFoot}>
-              {t(
-                "office.tree.counts",
-                "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
-                {
-                  n: counts.all,
-                  p: counts.pending,
-                  a: counts.abnormal,
-                },
-              )}
-            </div>
-          </section>
+          <TreePane
+            nodes={tree}
+            selectedId={selectedId}
+            onSelect={(id) => {
+              setSelectedId(id);
+              setPanelTab("content");
+            }}
+            footer={t(
+              "office.tree.counts",
+              "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
+              {
+                n: counts.all,
+                p: counts.pending,
+                a: counts.abnormal,
+              },
+            )}
+          />
 
           <section className={styles.panelPane}>
             <div className={styles.panelHead}>
@@ -734,6 +709,26 @@ export default function OfficePage() {
                   onClick={() => setPanelTab("content")}
                 >
                   {t("office.panel.content", "内容")}
+                </button>
+                <button
+                  type="button"
+                  className={
+                    panelTab === "approval"
+                      ? `${styles.panelTab} ${styles.panelTabOn}`
+                      : styles.panelTab
+                  }
+                  aria-pressed={panelTab === "approval"}
+                  onClick={() => setPanelTab("approval")}
+                >
+                  {t("office.panel.approval", "审批")}
+                  {scopedRules.some((rule) => rule.status === "pending") ? (
+                    <span className={styles.panelTabBadge}>
+                      {
+                        scopedRules.filter((rule) => rule.status === "pending")
+                          .length
+                      }
+                    </span>
+                  ) : null}
                 </button>
                 <button
                   type="button"
@@ -768,7 +763,6 @@ export default function OfficePage() {
                 </span>
               ))}
             </div>
-            {ruleActions}
             {loadError ? (
               <Alert
                 type="error"
@@ -863,30 +857,6 @@ export default function OfficePage() {
             />
           </label>
         </div>
-      </Modal>
-
-      <Modal
-        title={t("office.pending.rejectTitle", "驳回这条规范")}
-        open={!!rejectTarget}
-        okText={t("office.pending.confirmReject", "确认驳回")}
-        cancelText={t("common.cancel", "取消")}
-        confirmLoading={busy}
-        okButtonProps={{ danger: true }}
-        onCancel={() => setRejectTarget(null)}
-        onOk={() => void rejectRule()}
-      >
-        <p>
-          {t(
-            "office.pending.rejectHint",
-            "驳回后规范回到草稿状态，请写明原因。",
-          )}
-        </p>
-        <Input.TextArea
-          rows={3}
-          value={rejectReason}
-          onChange={(event) => setRejectReason(event.target.value)}
-          placeholder={t("office.pending.rejectReason", "驳回原因")}
-        />
       </Modal>
     </PageShell.Tabbed>
   );

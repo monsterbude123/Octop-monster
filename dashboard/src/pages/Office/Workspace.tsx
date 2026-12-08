@@ -21,7 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router-dom";
-import { Alert, Button, Input } from "antd";
+import { Alert, Button } from "antd";
 import PageShell from "../../layouts/PageShell";
 import { EmptyState } from "../../components/EmptyState";
 import { ListSkeleton } from "../../components/Skeleton";
@@ -32,18 +32,19 @@ import type {
   OfficeRuleSpec,
 } from "../../api/types/officeRules";
 import { useAgent } from "../../context/AgentContext";
+import ApprovalPanel from "./components/ApprovalPanel";
 import RuleCard from "./components/RuleCard";
 import RuleBody from "./components/RuleBody";
-import RuleTree from "./components/RuleTree";
+import TreePane from "./components/TreePane";
 import FactGrid from "./components/FactGrid";
 import PanelShell, { PanelList } from "./components/PanelShell";
 import { agentRootDir } from "./components/effectiveBaseline";
 import {
   buildWorkspaceTree,
-  countMatches,
   findNode,
   groupProjections,
   nodePath,
+  ruleIdsUnder,
 } from "./components/officeTree";
 import { scopeLabel } from "./components/labels";
 import styles from "./index.module.less";
@@ -72,7 +73,7 @@ export default function OfficeWorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>("");
-  const [query, setQuery] = useState("");
+  const [panelTab, setPanelTab] = useState<"content" | "approval">("content");
 
   const workspaceKey = decodeURIComponent(workspaceId);
   const tRef = useRef(t);
@@ -209,8 +210,31 @@ export default function OfficeWorkspacePage() {
     [tree, selectedIdResolved],
   );
 
+  /**
+   * The rules under the selected node — the scope of the approval tab.
+   */
+  const scopedRuleIds = useMemo(
+    () => new Set(ruleIdsUnder(selectedNode)),
+    [selectedNode],
+  );
+  const scopedRules = useMemo(
+    () => rules.filter((rule) => scopedRuleIds.has(rule.rule_id)),
+    [rules, scopedRuleIds],
+  );
+
   const panelBody = (() => {
     if (loading && rules.length === 0) return <ListSkeleton rows={4} />;
+
+    if (panelTab === "approval") {
+      return (
+        <ApprovalPanel
+          rules={scopedRules}
+          loading={loading}
+          onReviewed={() => void load()}
+        />
+      );
+    }
+
     if (!selectedNode) {
       return (
         <EmptyState
@@ -225,7 +249,19 @@ export default function OfficeWorkspacePage() {
     // page's default panel, which told the reader nothing.
     if (id.startsWith("group:")) {
       return (
-        <PanelShell title={selectedNode.name}>
+        <PanelShell
+          title={selectedNode.name}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t("office.panel.itemCount", "条目"),
+                  value: (selectedNode.children ?? []).length,
+                },
+              ]}
+            />
+          }
+        >
           <PanelList
             items={(selectedNode.children ?? []).map((child) => ({
               id: child.id,
@@ -274,29 +310,35 @@ export default function OfficeWorkspacePage() {
         );
       }
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>{project.name}</h3>
-          <FactGrid
-            items={[
-              {
-                label: t("office.workspace.projectRules", "已投影的工作区规则"),
-                value:
-                  project.projectedRuleIds.length === 0
-                    ? t("office.projection.none", "未投影")
-                    : project.projectedRuleIds
-                        .map(
-                          (ruleId) =>
-                            rules.find((rule) => rule.rule_id === ruleId)
-                              ?.title ?? ruleId,
-                        )
-                        .join(" · "),
-              },
-              {
-                label: t("office.rule.sourceFile", "来源文件"),
-                value: `${project.path}/AGENTS.md`,
-              },
-            ]}
-          />
+        <PanelShell
+          title={project.name}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t(
+                    "office.workspace.projectRules",
+                    "已投影的工作区规则",
+                  ),
+                  value:
+                    project.projectedRuleIds.length === 0
+                      ? t("office.projection.none", "未投影")
+                      : project.projectedRuleIds
+                          .map(
+                            (ruleId) =>
+                              rules.find((rule) => rule.rule_id === ruleId)
+                                ?.title ?? ruleId,
+                          )
+                          .join(" · "),
+                },
+                {
+                  label: t("office.rule.sourceFile", "来源文件"),
+                  value: `${project.path}/AGENTS.md`,
+                },
+              ]}
+            />
+          }
+        >
           {project.agentsMd ? (
             <RuleBody
               content={project.agentsMd}
@@ -309,7 +351,7 @@ export default function OfficeWorkspacePage() {
               {project.error ? ` · ${project.error}` : ""}
             </p>
           )}
-        </div>
+        </PanelShell>
       );
     }
     if (id.startsWith("bot:")) {
@@ -327,31 +369,45 @@ export default function OfficeWorkspacePage() {
         );
       }
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>{agent.name}</h3>
-          <FactGrid
-            items={[
-              {
-                label: t("office.roster.workspace", "办公工作区"),
-                value:
-                  agentRootDir(agent) ??
-                  t("office.roster.workspaceUnknown", "未绑定工作区"),
-              },
-            ]}
-          />
+        <PanelShell
+          title={agent.name}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t("office.roster.workspace", "办公工作区"),
+                  value:
+                    agentRootDir(agent) ??
+                    t("office.roster.workspaceUnknown", "未绑定工作区"),
+                },
+              ]}
+            />
+          }
+        >
           <Link
             className={styles.panelLink}
             to={`/office/agents/${encodeURIComponent(agentId)}`}
           >
             {t("office.roster.open", "进入")}
           </Link>
-        </div>
+        </PanelShell>
       );
     }
     if (id.startsWith("scope:")) {
       return (
-        <div className={styles.panelSection}>
-          <h3 className={styles.panelSectionTitle}>{selectedNode.name}</h3>
+        <PanelShell
+          title={selectedNode.name}
+          facts={
+            <FactGrid
+              items={[
+                {
+                  label: t("office.panel.itemCount", "条目"),
+                  value: (selectedNode.children ?? []).length,
+                },
+              ]}
+            />
+          }
+        >
           <ul className={styles.panelList}>
             {(selectedNode.children ?? []).map((child) => (
               <li key={child.id}>
@@ -366,47 +422,45 @@ export default function OfficeWorkspacePage() {
               </li>
             ))}
           </ul>
-        </div>
+        </PanelShell>
       );
     }
     // the workspace root
     return (
-      <div className={styles.panelSection}>
-        <h3 className={styles.panelSectionTitle}>{workspaceKey}</h3>
-        <FactGrid
-          items={[
-            {
-              label: t("office.rule.sourceLayer", "来源层"),
-              value: scopeLabel("workspace", t),
-            },
-            {
-              label: t("office.workspace.rules", "工作区规则"),
-              value: rules.length,
-            },
-            {
-              label: t("office.tree.projects", "项目"),
-              value: projects.length,
-            },
-            {
-              label: t("office.tree.bots", "bot"),
-              value: workspaceAgents.length,
-            },
-          ]}
-        />
+      <PanelShell
+        title={workspaceKey}
+        facts={
+          <FactGrid
+            items={[
+              {
+                label: t("office.rule.sourceLayer", "来源层"),
+                value: scopeLabel("workspace", t),
+              },
+              {
+                label: t("office.workspace.rules", "工作区规则"),
+                value: rules.length,
+              },
+              {
+                label: t("office.tree.projects", "项目"),
+                value: projects.length,
+              },
+              {
+                label: t("office.tree.bots", "bot"),
+                value: workspaceAgents.length,
+              },
+            ]}
+          />
+        }
+      >
         <p className={styles.officeHint}>
           {t(
             "office.workspace.projectionHint",
             "工作区级规则会带来源标记合段进各项目 AGENTS.md；项目级规则原地读取，不投影。",
           )}
         </p>
-      </div>
+      </PanelShell>
     );
   })();
-
-  const { matched, total } = useMemo(
-    () => countMatches(tree, query),
-    [tree, query],
-  );
 
   return (
     <PageShell
@@ -419,51 +473,61 @@ export default function OfficeWorkspacePage() {
       }
     >
       <div className={styles.workbench}>
-        <section className={styles.treePane}>
-          <div className={styles.treeHead}>
-            <h2 className={styles.treeTitle}>
-              {t("office.tree.title", "规则树")}
-            </h2>
-            <Input
-              size="small"
-              allowClear
-              value={query}
-              placeholder={t("office.tree.search", "搜索文件 / 规则")}
-              aria-label={t("office.tree.search", "搜索文件 / 规则")}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            {query ? (
-              <span className={styles.treeMatchCount}>
-                {t("office.tree.matches", "匹配 {{n}} / {{total}}", {
-                  n: matched,
-                  total,
-                })}
-              </span>
-            ) : null}
-          </div>
-          <div className={styles.treeBody}>
-            <RuleTree
-              nodes={tree}
-              selectedId={selectedIdResolved}
-              onSelect={setSelectedId}
-              query={query}
-              ariaLabel={t("office.tree.title", "规则树")}
-            />
-          </div>
-          <div className={styles.treeFoot}>
-            {t(
-              "office.tree.counts",
-              "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
-              {
-                n: rules.length,
-                p: rules.filter((rule) => rule.status === "pending").length,
-                a: projections.filter((p) => p.state !== "applied").length,
-              },
-            )}
-          </div>
-        </section>
+        <TreePane
+          nodes={tree}
+          selectedId={selectedIdResolved}
+          onSelect={(id) => {
+            setSelectedId(id);
+            setPanelTab("content");
+          }}
+          footer={t(
+            "office.tree.counts",
+            "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
+            {
+              n: rules.length,
+              p: rules.filter((rule) => rule.status === "pending").length,
+              a: projections.filter((p) => p.state !== "applied").length,
+            },
+          )}
+        />
 
         <section className={styles.panelPane}>
+          <div className={styles.panelHead}>
+            <div className={styles.panelTabs}>
+              <button
+                type="button"
+                className={
+                  panelTab === "content"
+                    ? `${styles.panelTab} ${styles.panelTabOn}`
+                    : styles.panelTab
+                }
+                aria-pressed={panelTab === "content"}
+                onClick={() => setPanelTab("content")}
+              >
+                {t("office.panel.content", "内容")}
+              </button>
+              <button
+                type="button"
+                className={
+                  panelTab === "approval"
+                    ? `${styles.panelTab} ${styles.panelTabOn}`
+                    : styles.panelTab
+                }
+                aria-pressed={panelTab === "approval"}
+                onClick={() => setPanelTab("approval")}
+              >
+                {t("office.panel.approval", "审批")}
+                {scopedRules.some((rule) => rule.status === "pending") ? (
+                  <span className={styles.panelTabBadge}>
+                    {
+                      scopedRules.filter((rule) => rule.status === "pending")
+                        .length
+                    }
+                  </span>
+                ) : null}
+              </button>
+            </div>
+          </div>
           <div className={styles.panelCrumb}>
             {trail.map((node, index) => (
               <span key={node.id}>

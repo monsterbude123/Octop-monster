@@ -8988,10 +8988,17 @@
       "counts": "Rules {{n}} · pending {{p}} · abnormal targets {{a}}",
       "expand": "Expand",
       "collapse": "Collapse",
-      "matches": "{{n}} / {{total}} matched"
+      "matches": "{{n}} / {{total}} matched",
+      "viewTree": "Tree",
+      "viewList": "List",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all"
     },
     "panel": {
       "content": "Content",
+      "approval": "Review",
+      "approvalEmpty": "Nothing to review under this node",
+      "itemCount": "Items",
       "ledger": "Projection ledger",
       "ledgerEmpty": "Every target is projected",
       "ledgerTitle": "Projection ledger · problems",
@@ -9012,6 +9019,7 @@
     "subtitle": "Container / host layer: global rules, global skills, shared assets and the bot roster",
     "identity": {
       "title": "Instance identity",
+      "lead": "Everything on this layer applies to every bot",
       "status": "Status",
       "ok": "Running",
       "unknown": "Unknown",
@@ -9057,6 +9065,7 @@
       "projection": "Projection",
       "version": "Version",
       "author": "Author",
+      "reviewer": "Reviewer",
       "scopeKey": "Scope key",
       "noProjection": "Not projected anywhere yet",
       "targets": "Targets",

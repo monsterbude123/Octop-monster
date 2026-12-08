@@ -46,6 +46,11 @@ export interface TreeNode {
   children?: TreeNode[];
 }
 
+/** The two shapes the tree can take. */
+export type TreeView = "tree" | "list";
+/** The command "open everything" / "close everything". */
+export type FoldAll = "expand" | "collapse";
+
 interface RuleTreeProps {
   nodes: TreeNode[];
   selectedId: string | null;
@@ -53,6 +58,17 @@ interface RuleTreeProps {
   /** Free text filter — non matching nodes are dimmed, not removed. */
   query?: string;
   ariaLabel?: string;
+  /**
+   * The shape of the tree. "tree" is the canvas drawing, "list" is the same
+   * nodes as plain rows — the reader wants to scan them, not to look at a
+   * drawing. The list is always open: a folded list is a slower list.
+   */
+  view?: TreeView;
+  /**
+   * Open everything / close everything. The sequence number makes a repeated
+   * command act again.
+   */
+  foldCommand?: { action: FoldAll; seq: number };
 }
 
 interface Placed {
@@ -195,6 +211,8 @@ export default function RuleTree({
   onSelect,
   query = "",
   ariaLabel,
+  view = "tree",
+  foldCommand,
 }: RuleTreeProps) {
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -266,6 +284,27 @@ export default function RuleTree({
   );
   const visibleNodes = useMemo(() => foldTree(nodes, folded), [nodes, folded]);
   const placed = useMemo(() => flatten(visibleNodes), [visibleNodes]);
+  /** The list view shows every node, so it reads from the unfolded tree. */
+  const listHits = useMemo(
+    () => matchingIds(original, query),
+    [original, query],
+  );
+
+  /**
+   * "Open everything" / "close everything" — the command carries a sequence
+   * number, so the same command twice in a row still acts and a fresh load
+   * of the data does not unfold what the reader folded by hand.
+   */
+  const lastFold = useRef<number>(-1);
+  useEffect(() => {
+    if (!foldCommand || foldCommand.seq === lastFold.current) return;
+    lastFold.current = foldCommand.seq;
+    setFolded(
+      foldCommand.action === "collapse"
+        ? new Set(expandable)
+        : new Set<string>(),
+    );
+  }, [foldCommand, expandable]);
 
   const layout = useMemo(() => {
     const map = new Map<string, Point>();
@@ -581,87 +620,127 @@ export default function RuleTree({
 
   return (
     <div className={styles.treeHost} ref={hostRef}>
-      <div
-        className={styles.treeStage}
-        style={{ height: `${contentHeight}px`, width: `${stageWidth}px` }}
-      >
-        <canvas
-          ref={canvasRef}
-          className={styles.treeCanvas}
-          aria-hidden="true"
-        />
-        <div
-          className={styles.treeLabels}
+      {view === "list" ? (
+        <ul
+          className={styles.treeList}
           role={ariaLabel ? "tree" : undefined}
           aria-label={ariaLabel}
         >
-          {placed.map((item) => {
-            const point = positions.get(item.node.id);
-            if (!point) return null;
-            const dim = filtering && !hits.has(item.node.id);
-            const isFolded = folded.has(item.node.id);
+          {original.map((item) => {
+            const dim = filtering && !listHits.has(item.node.id);
+            const isSelected = item.node.id === selectedId;
             return (
-              <div key={item.node.id}>
-                {expandable.has(item.node.id) ? (
-                  <button
-                    type="button"
-                    className={cx(
-                      styles.treeToggle,
-                      !isFolded && styles.treeToggleOpen,
-                    )}
-                    style={{
-                      left: `${point.x - TOGGLE / 2}px`,
-                      top: `${point.y - TOGGLE / 2}px`,
-                      width: `${TOGGLE}px`,
-                      height: `${TOGGLE}px`,
-                    }}
-                    aria-label={
-                      isFolded
-                        ? t("office.tree.expand", "展开")
-                        : t("office.tree.collapse", "收起")
-                    }
-                    aria-expanded={!isFolded}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggle(item.node.id);
-                    }}
-                  >
-                    <ChevronRight size={12} strokeWidth={2} />
-                  </button>
-                ) : null}
+              <li
+                key={item.node.id}
+                className={cx(
+                  styles.treeListRow,
+                  isSelected && styles.treeListRowSelected,
+                )}
+                style={{ paddingLeft: `${item.depth * 14}px` }}
+              >
                 <button
                   type="button"
                   className={cx(
-                    styles.treeLabel,
-                    item.childIds.length > 0 && styles.treeLabelParent,
-                    item.node.id === selectedId && styles.treeLabelSelected,
+                    styles.treeListLabel,
                     dim && styles.treeLabelDim,
                   )}
-                  style={{
-                    left: `${point.x + LABEL_OFFSET}px`,
-                    top: `${point.y}px`,
-                    maxWidth: `${labelMax[item.depth] ?? 260}px`,
-                  }}
                   onClick={() => onSelect(item.node.id)}
                   title={item.node.meta ?? item.node.name}
                 >
-                  <span
-                    className={styles.treeLabelName}
-                    style={{ maxWidth: `${LABEL_NAME_MAX}px` }}
-                  >
-                    {item.node.name}
-                  </span>
+                  <span className={styles.treeLabelName}>{item.node.name}</span>
                   {item.node.meta ? (
                     <span className={styles.treeLabelMeta}>
                       {item.node.meta}
                     </span>
                   ) : null}
                 </button>
-              </div>
+              </li>
             );
           })}
+        </ul>
+      ) : (
+        <div
+          className={styles.treeStage}
+          style={{ height: `${contentHeight}px`, width: `${stageWidth}px` }}
+        >
+          <canvas
+            ref={canvasRef}
+            className={styles.treeCanvas}
+            aria-hidden="true"
+          />
+          <div
+            className={styles.treeLabels}
+            role={ariaLabel ? "tree" : undefined}
+            aria-label={ariaLabel}
+          >
+            {placed.map((item) => {
+              const point = positions.get(item.node.id);
+              if (!point) return null;
+              const dim = filtering && !hits.has(item.node.id);
+              const isFolded = folded.has(item.node.id);
+              return (
+                <div key={item.node.id}>
+                  {expandable.has(item.node.id) ? (
+                    <button
+                      type="button"
+                      className={cx(
+                        styles.treeToggle,
+                        !isFolded && styles.treeToggleOpen,
+                      )}
+                      style={{
+                        left: `${point.x - TOGGLE / 2}px`,
+                        top: `${point.y - TOGGLE / 2}px`,
+                        width: `${TOGGLE}px`,
+                        height: `${TOGGLE}px`,
+                      }}
+                      aria-label={
+                        isFolded
+                          ? t("office.tree.expand", "展开")
+                          : t("office.tree.collapse", "收起")
+                      }
+                      aria-expanded={!isFolded}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggle(item.node.id);
+                      }}
+                    >
+                      <ChevronRight size={12} strokeWidth={2} />
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={cx(
+                      styles.treeLabel,
+                      item.childIds.length > 0 && styles.treeLabelParent,
+                      item.node.id === selectedId && styles.treeLabelSelected,
+                      dim && styles.treeLabelDim,
+                    )}
+                    style={{
+                      left: `${point.x + LABEL_OFFSET}px`,
+                      top: `${point.y}px`,
+                      maxWidth: `${labelMax[item.depth] ?? 260}px`,
+                    }}
+                    onClick={() => onSelect(item.node.id)}
+                    title={item.node.meta ?? item.node.name}
+                  >
+                    <span
+                      className={styles.treeLabelName}
+                      style={{ maxWidth: `${LABEL_NAME_MAX}px` }}
+                    >
+                      {item.node.name}
+                    </span>
+                    {item.node.meta ? (
+                      <span className={styles.treeLabelMeta}>
+                        {item.node.meta}
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
