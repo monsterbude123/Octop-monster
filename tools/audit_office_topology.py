@@ -548,6 +548,42 @@ AFFORDANCES: list[tuple[str, str, str, str, bool]] = [
         r"onClick=\{part\.onClick\}",
         True,
     ),
+    # --- v9.1：内容本体优先（正文直出 + 内部标识折叠）---
+    (
+        "rule.content-first",
+        "规则卡 · 正文直出为卡片主体",
+        "dashboard/src/pages/Office/components/RuleCard.tsx",
+        r"styles\.ruleBodyHero",
+        True,
+    ),
+    (
+        "rule.content-open-by-default",
+        "规则卡 · 正文默认展开（不折叠成摘要）",
+        "dashboard/src/pages/Office/components/RuleCard.tsx",
+        r"defaultExpanded",
+        True,
+    ),
+    (
+        "rule.identifiers-folded",
+        "规则卡 · 内部标识与投影台账默认收起",
+        "dashboard/src/pages/Office/components/RuleCard.tsx",
+        r"setMetaOpen\(", 
+        True,
+    ),
+    (
+        "rule.meta-summary-inline",
+        "规则卡 · 折叠行带版本与落点数（收起也不丢信息）",
+        "dashboard/src/pages/Office/components/RuleCard.tsx",
+        r"styles\.ruleMetaSummary",
+        True,
+    ),
+    (
+        "rule.content-no-nested-scroll",
+        "规则卡 · 正文不套内层滚动（在面板滚动里流）",
+        "dashboard/src/pages/Office/index.module.less",
+        r"\.ruleBodyHero \.ruleBodyInner \{\s*max-height: none;",
+        True,
+    ),
 ]
 
 
@@ -657,7 +693,8 @@ def audit() -> dict:
 
     afford = []
     for aid, label, owner, evidence, expected in AFFORDANCES:
-        src = sources.get(owner, "")
+        # the .ts/.tsx index does not hold stylesheets — read the owner directly
+        src = sources.get(owner) or read(ROOT / owner)
         present = bool(re.search(evidence, src))
         afford.append(
             {
@@ -967,6 +1004,23 @@ def render(a: dict) -> str:
         "工作区规则按路径包含关系归属 | 维度 2：六项交互面在位；"
         "门禁新增 6 条断言（17 → 23 条） |"
     )
+    w(
+        "| 「内容区域还需要优化，突出内容本体」 | 规则卡把元数据格 + 17 行投影表"
+        "排在正文前面，正文还折叠到只剩一句重复标题的摘要——读者点开规则"
+        "读不到规则本身 | "
+        + state(
+            "rule.content-first",
+            "rule.content-open-by-default",
+            "rule.identifiers-folded",
+            "rule.meta-summary-inline",
+            "rule.content-no-nested-scroll",
+        )
+        + "：卡序改为「头 → 正文（默认展开、去边框、无内层滚动）→ 元数据与落点"
+        "（默认收起，折叠行带版本与落点数）」——内容直出 + 减法，内部标识进折叠区 | "
+        "维度 2：五项内容区交互面在位；门禁新增 4 条断言（23 → 27 条）—— "
+        "其中第 27 条 content-not-clamped 是部署后浏览器实跑才发现的（正文被共享卡片 "
+        "的 44px 两行截断槽切掉，698px 内容只剩 64px 可见） |"
+    )
     w("")
     w("## §8 决策清单（执行状态）")
     w("")
@@ -1014,12 +1068,24 @@ def render(a: dict) -> str:
         )
         + " |"
     )
+    w(
+        "| P1 | v9.1：内容本体优先——正文直出为卡片主体，内部标识与投影台账默认收起 | "
+        "RuleCard.tsx / RuleBody.tsx / index.module.less | "
+        + state(
+            "rule.content-first",
+            "rule.content-open-by-default",
+            "rule.identifiers-folded",
+            "rule.meta-summary-inline",
+            "rule.content-no-nested-scroll",
+        )
+        + " |"
+    )
     w("")
     w("## §9 脚本与报告登记")
     w("")
     w("- 审计脚本（唯一版本）：`tools/audit_office_topology.py`")
     w("- 报告：`docs/office-topology-audit.md`")
-    w("- 门禁：`tools/check_office_ui.py`（23 条断言，`--selftest` 证明每条都能红）")
+    w("- 门禁：`tools/check_office_ui.py`（27 条断言，`--selftest` 证明每条都能红）")
     w("")
     w("## §10 修复前后对比")
     w("")

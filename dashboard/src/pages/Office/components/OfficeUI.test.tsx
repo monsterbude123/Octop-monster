@@ -134,10 +134,13 @@ describe("office status marker", () => {
     expect(marker.textContent?.trim()).toBe("已批准");
   });
 
-  it("lets the projection state take over once the rule passed the review", () => {
+  it("lets the projection state take over once the rule passed the review", async () => {
+    const user = userEvent.setup();
     const { container } = render(
       <RuleCard rule={rule} projections={[conflictProjection]} />,
     );
+    // the projection rows live in the folded detail — open it first
+    await user.click(screen.getByRole("button", { name: /元数据与落点/ }));
     const markers = container.querySelectorAll("[data-status]");
     // one card level marker + one per projection row
     expect(markers.length).toBe(2);

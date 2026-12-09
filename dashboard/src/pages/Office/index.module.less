@@ -684,6 +684,79 @@
   color: var(--office-accent);
 }
 
+/*
+ * 内容本体（规则正文）——它是读者点开这条规则的原因，所以它不再是卡片里的
+ * 一个带边框的小盒子，而是卡片的主体：无边框、无嵌套滚动、字号更大、
+ * 行宽收在可读范围里。区块之间靠留白与 1px 细线分开，不靠边框套边框。
+ */
+.ruleBodyHero {
+  margin: 16px 20px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.ruleBodyHero .ruleBodyInner {
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+}
+
+.ruleBodyHero .ruleBodyMarkdown {
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--fn-text-primary);
+}
+
+.ruleBodyHero .ruleBodyToggle {
+  border-top: 0;
+  padding: 10px 0 0;
+  text-align: left;
+}
+
+/*
+ * 元数据与落点——内部标识（规则 ID、来源文件、版本）与投影台账是「明细」，
+ * 默认收起；折叠行上留着版本与落点数，读者不看展开也知道该看什么。
+ */
+.ruleMeta {
+  margin: 18px 20px 0;
+  border-top: 1px solid var(--fn-border-secondary);
+}
+
+.ruleMetaToggle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 10px 0;
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  transition: color var(--fn-transition-fast);
+}
+
+.ruleMetaToggle:hover {
+  color: var(--office-accent);
+}
+
+.ruleMetaSummary {
+  font-family: var(--fn-font-mono);
+  font-size: 11px;
+  color: var(--fn-text-tertiary);
+}
+
+.ruleMetaBody {
+  padding-bottom: 8px;
+}
+
+.ruleMetaBody .projectionTableWrap {
+  margin: 12px 0 0;
+}
+
 // --- 投影台账表 -------------------------------------------------------------
 
 .projectionTableWrap {

@@ -1,4 +1,4 @@
-"""Check the office pages against the office visual contract.
+"""Check the office pages against the office visual contract."
 
 The office pages are the only self-built interface family of this product,
 so their rules are machine checked instead of being written down and hoped
@@ -26,6 +26,9 @@ for. Every assertion is about a defect that really happened:
 20. the panel follows the selection — the ledger shows the rows of the node
 21. no space between two characters — antd would print "进 入"
 22. the locale keys are unique      — a repeated key silently loses the first value
+23. the content comes first        — the text of a rule is the body, not the last row
+24. the identifiers are folded     — internal ids and the ledger are a detail
+25. no nested scroll in the content — the body flows in the panel, not in a scroller
 
 Usage:
     python tools/check_office_ui.py [--root <office dir>] [--json]
@@ -913,6 +916,164 @@ def _duplicate_keys(path: Path) -> list[str]:
     return found
 
 
+def check_content_comes_first(root: Path) -> list[Violation]:
+    """
+    The content of a node is what the reader came for.
+
+    The rule card put the metadata grid and a 17-row projection table
+    between the reader and the text: the content was the last thing on the
+    card, and collapsed to a first paragraph that repeated the title.
+    The content block therefore has to come before the metadata block.
+    """
+    out: list[Violation] = []
+    card = root / "components" / "RuleCard.tsx"
+    if not card.exists():
+        return [
+            Violation(
+                "content-comes-first",
+                "components/RuleCard.tsx",
+                0,
+                "the rule card is missing",
+            )
+        ]
+    text = card.read_text(encoding="utf-8", errors="replace")
+    content = "styles.ruleBodyHero"
+    meta = "styles.ruleMeta"
+    if content not in text or meta not in text:
+        out.append(
+            Violation(
+                "content-comes-first",
+                "components/RuleCard.tsx",
+                0,
+                "the card has no content block / no metadata block — the text "
+                "and the identifiers must be two separate places",
+            )
+        )
+    elif text.index(content) > text.index(meta):
+        out.append(
+            Violation(
+                "content-comes-first",
+                "components/RuleCard.tsx",
+                0,
+                "the metadata comes before the content — the reader has to "
+                "walk past the identifiers to reach the text",
+            )
+        )
+    return out
+
+
+def check_identifiers_folded(root: Path) -> list[Violation]:
+    """
+    The internal identifiers (rule id, source file, version) and the
+    projection ledger are a detail — they belong in a folded section.
+
+    The taste ledger says it plainly: 内部标识进折叠区. A section that
+    starts open puts the details back on the critical path.
+    """
+    out: list[Violation] = []
+    card = root / "components" / "RuleCard.tsx"
+    if not card.exists():
+        return [
+            Violation(
+                "identifiers-folded",
+                "components/RuleCard.tsx",
+                0,
+                "the rule card is missing",
+            )
+        ]
+    text = card.read_text(encoding="utf-8", errors="replace")
+    if "useState(false)" not in text:
+        out.append(
+            Violation(
+                "identifiers-folded",
+                "components/RuleCard.tsx",
+                0,
+                "the detail section does not start folded — it must open"
+                "with useState(false)",
+            )
+        )
+    if "aria-expanded" not in text:
+        out.append(
+            Violation(
+                "identifiers-folded",
+                "components/RuleCard.tsx",
+                0,
+                "the folded section has no state for a screen reader",
+            )
+        )
+    return out
+
+
+def check_content_not_clamped(root: Path) -> list[Violation]:
+    """
+    The rule text must not sit in a clamped slot.
+
+    The shared card's `OctopCardDesc` is a fixed 44px, two-line clamp with
+    `overflow: hidden`. A rule body placed there renders 698px of text into
+    64px of visible box: the reader sees two lines and the rest is gone.
+    The content block therefore must not be wrapped in that slot.
+    """
+    out: list[Violation] = []
+    card = root / "components" / "RuleCard.tsx"
+    if not card.exists():
+        return [
+            Violation(
+                "content-not-clamped",
+                "components/RuleCard.tsx",
+                0,
+                "the rule card is missing",
+            )
+        ]
+    text = card.read_text(encoding="utf-8", errors="replace")
+    # only the JSX usage counts — a comment may name the slot to warn about it
+    if "<OctopCardDesc" in text:
+        out.append(
+            Violation(
+                "content-not-clamped",
+                "components/RuleCard.tsx",
+                0,
+                "the rule body sits in the clamped desc slot (44px, two "
+                "lines) — the text is cut off",
+            )
+        )
+    return out
+
+
+def check_no_nested_scroll(root: Path) -> list[Violation]:
+    """
+    The content flows in the panel scroll, not in a scroller of its own.
+
+    A scroller inside a scroller is the classic nested-scroll trap: the
+    reader scrolls the text and the panel does not move, so they lose
+    track of where they are.
+    """
+    out: list[Violation] = []
+    less = root / "index.module.less"
+    if not less.exists():
+        return [
+            Violation(
+                "no-nested-scroll",
+                "index.module.less",
+                0,
+                "the office stylesheet is missing",
+            )
+        ]
+    text = less.read_text(encoding="utf-8", errors="replace")
+    for block in _css_blocks(text, ".ruleBodyHero .ruleBodyInner"):
+        if re.search(r"max-height\s*:\s*(?!\s*none\b)", block):
+            out.append(
+                Violation(
+                    "no-nested-scroll",
+                    "index.module.less",
+                    0,
+                    "the content has its own height cap — it must flow in"
+                    "the panel scroll",
+                )
+            )
+            break
+    return out
+
+
 CHECKS = (
     ("no-hardcoded-token-fallback", check_no_hardcoded_token_fallback),
     ("no-antd-empty", check_no_antd_empty),
@@ -937,6 +1098,10 @@ CHECKS = (
     ("panel-follows-selection", check_panel_follows_selection),
     ("no-two-char-button-space", check_no_two_char_button_space),
     ("locale-keys-are-unique", check_locale_keys_are_unique),
+    ("content-comes-first", check_content_comes_first),
+    ("identifiers-folded", check_identifiers_folded),
+    ("no-nested-scroll", check_no_nested_scroll),
+    ("content-not-clamped", check_content_not_clamped),
 )
 
 
@@ -1072,6 +1237,30 @@ MUTATIONS: tuple[tuple, ...] = (
         "app:locales/zh.json",
         '      "scopeLabel": "层级",',
         '      "scopeLabel": "层级",\n      "scopeLabel": "层级",',
+    ),
+    (
+        "content-comes-first",
+        "components/RuleCard.tsx",
+        "styles.ruleBodyHero",
+        "styles.ruleMeta",
+    ),
+    (
+        "identifiers-folded",
+        "components/RuleCard.tsx",
+        "useState(false)",
+        "useState(true)",
+    ),
+    (
+        "no-nested-scroll",
+        "index.module.less",
+        ".ruleBodyHero .ruleBodyInner {\n  max-height: none;",
+        ".ruleBodyHero .ruleBodyInner {\n  max-height: 320px;",
+    ),
+    (
+        "content-not-clamped",
+        "components/RuleCard.tsx",
+        "<RuleBody",
+        "<OctopCardDesc><RuleBody</OctopCardDesc>",
     ),
 )
 

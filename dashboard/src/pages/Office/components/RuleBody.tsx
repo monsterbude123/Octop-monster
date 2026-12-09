@@ -21,6 +21,14 @@ interface RuleBodyProps {
   /** Label of the "collapse" affordance. */
   collapseLabel: string;
   className?: string;
+  /**
+   * Open the whole text on the first render.
+   *
+   * A rule is opened to be read — the reader who clicks a rule wants the
+   * rule, not a summary of it. The toggle stays, so a long text can still
+   * be folded back to its first paragraph.
+   */
+  defaultExpanded?: boolean;
 }
 
 /** First non-empty paragraph of a Markdown source. */
@@ -37,8 +45,9 @@ export default function RuleBody({
   expandLabel,
   collapseLabel,
   className,
+  defaultExpanded = false,
 }: RuleBodyProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const text = content ?? "";
   const lead = useMemo(() => firstParagraph(text), [text]);
   const collapsible = lead.length > 0 && lead.length < text.trim().length;
