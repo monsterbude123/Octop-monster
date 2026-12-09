@@ -20,7 +20,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Alert, Button, Input, Modal, Select } from "antd";
 import { message } from "@/utils/antdMessage";
 import PageShell from "../../layouts/PageShell";
@@ -45,6 +45,7 @@ import { canSubmit } from "./components/approval";
 import PendingPanel from "./components/PendingPanel";
 import RuleCard from "./components/RuleCard";
 import TreePane from "./components/TreePane";
+import TreeFoot from "./components/TreeFoot";
 import StatusChip from "./components/StatusChip";
 import FactGrid from "./components/FactGrid";
 import PanelShell, { ActionMenu, PanelList } from "./components/PanelShell";
@@ -54,7 +55,9 @@ import {
   findNode,
   groupProjections,
   nodePath,
-  ruleIdsUnder,
+  ownRulesForAgent,
+  projectionsForNode,
+  rulesForNode,
 } from "./components/officeTree";
 import {
   copyPolicyLabel,
@@ -77,7 +80,6 @@ const SCOPE_OPTIONS: { value: OfficeRuleScope; label: string }[] = [
 export default function OfficePage() {
   const { t, i18n } = useTranslation();
   const { agents } = useAgent();
-  const navigate = useNavigate();
   const [tab, setTab] = useState<OfficeTab>("overview");
   const [health, setHealth] = useState<OctopHealth | null>(null);
   const [rules, setRules] = useState<OfficeRuleSpec[]>([]);
@@ -318,21 +320,61 @@ export default function OfficePage() {
    * A rule shows its own review, a folder shows the review of the rules
    * inside it, the root shows all of them.
    */
-  const scopedRuleIds = useMemo(
-    () => new Set(ruleIdsUnder(selectedNode)),
-    [selectedNode],
-  );
   const scopedRules = useMemo(
-    () => rules.filter((rule) => scopedRuleIds.has(rule.rule_id)),
-    [rules, scopedRuleIds],
+    () => rulesForNode(selectedNode, rules, agents),
+    [selectedNode, rules, agents],
   );
+
+  /**
+   * The projection rows that belong to the selected node.
+   *
+   * The ledger used to show the same global list for every node, so the
+   * reader could not tell what a bot had of its own. It follows the
+   * selection now — a bot sees the rows written into its own workspace.
+   */
+  const scopedLedger = useMemo(
+    () => projectionsForNode(selectedNode, projections, rules, agents),
+    [selectedNode, projections, rules, agents],
+  );
+  const scopedAbnormal = useMemo(
+    () => scopedLedger.filter((row) => row.state !== "applied"),
+    [scopedLedger],
+  );
+
+  /**
+   * Where a new rule belongs — the node the reader is standing on.
+   *
+   * Creating a rule used to start at "办公区级" every time, whatever the
+   * reader had selected. A rule is written **for** a place: a bot, a
+   * workspace, a directory. The dialog starts there.
+   */
+  const scopeForSelection = useMemo(() => {
+    const node = selectedNode;
+    if (!node) return { scope: "office" as OfficeRuleScope, scopeKey: "" };
+    if (node.id.startsWith("scope:")) {
+      return {
+        scope: node.id.slice("scope:".length) as OfficeRuleScope,
+        scopeKey: "",
+      };
+    }
+    if (node.id.startsWith("bot:")) {
+      return { scope: "agent" as OfficeRuleScope, scopeKey: node.id.slice(4) };
+    }
+    if (node.id.startsWith("ws:")) {
+      return {
+        scope: "workspace" as OfficeRuleScope,
+        scopeKey: node.id.slice(3),
+      };
+    }
+    return { scope: "office" as OfficeRuleScope, scopeKey: "" };
+  }, [selectedNode]);
 
   const panelBody = (() => {
     if (loading && rules.length === 0) {
       return <ListSkeleton rows={5} />;
     }
     if (panelTab === "ledger") {
-      const rows = projections.filter((p) => p.state !== "applied");
+      const rows = scopedAbnormal;
       if (rows.length === 0) {
         return (
           <EmptyState
@@ -486,7 +528,7 @@ export default function OfficePage() {
 
     if (id.startsWith("scope:")) {
       const scope = id.slice("scope:".length) as OfficeRuleScope;
-      const own = rules.filter((rule) => rule.scope === scope);
+      const own = rulesForNode(selectedNode, rules, agents);
       if (own.length === 0) {
         return (
           <EmptyState
@@ -553,12 +595,7 @@ export default function OfficePage() {
                 },
                 {
                   label: t("office.workspace.rules", "工作区规则"),
-                  value: rules.filter(
-                    (rule) =>
-                      rule.scope === "workspace" &&
-                      rule.scope_key.replace(/\\/g, "/") ===
-                        path.replace(/\\/g, "/"),
-                  ).length,
+                  value: rulesForNode(selectedNode, rules, agents).length,
                 },
               ]}
             />
@@ -712,9 +749,10 @@ export default function OfficePage() {
           />
         );
       }
-      const ownRules = rules.filter(
-        (rule) => rule.scope === "agent" && rule.scope_key === agentId,
-      );
+      const ownRules = ownRulesForAgent(agent, rules);
+      // the rules that really apply to this bot — the same answer the bot
+      // page gives, because both come from one owner
+      const applicableRules = rulesForNode(selectedNode, rules, agents);
       const mountedPackages = (agent.skill_package_ids ?? [])
         .map((mountedId) => packages.find((item) => item.id === mountedId))
         .filter((item): item is SkillPackage => Boolean(item));
@@ -722,11 +760,6 @@ export default function OfficePage() {
         <PanelShell
           title={agent.name}
           lead={agent.description ?? undefined}
-          primary={{
-            label: t("office.roster.open", "进入"),
-            onClick: () =>
-              navigate(`/office/agents/${encodeURIComponent(agentId)}`),
-          }}
           facts={
             <FactGrid
               items={[
@@ -766,16 +799,29 @@ export default function OfficePage() {
             />
           }
         >
+          {/*
+            The jump to the bot page is a link in the body, not a button in
+            the head: the head of a panel belongs to the node, and a jump
+            is not an attribute of the bot.
+          */}
+          <p>
+            <Link
+              className={styles.officeAgentLink}
+              to={`/office/agents/${encodeURIComponent(agentId)}`}
+            >
+              {t("office.roster.openDetail", "打开这个 bot 的主页")}
+            </Link>
+          </p>
           <h3 className={styles.panelSectionTitle}>
             {t("office.bot.applicableRules", "适用规则")}
           </h3>
-          {ownRules.length === 0 ? (
+          {applicableRules.length === 0 ? (
             <p className={styles.panelProse}>
               {t("office.agent.noRules", "没有适用规则")}
             </p>
           ) : (
             <PanelList
-              items={ownRules.map((rule) => ({
+              items={applicableRules.map((rule) => ({
                 id: `rule:${rule.rule_id}`,
                 name: rule.title || t("office.rule.untitled", "未命名规范"),
                 meta: rule.status,
@@ -874,15 +920,43 @@ export default function OfficePage() {
               setSelectedId(id);
               setPanelTab("content");
             }}
-            footer={t(
-              "office.tree.counts",
-              "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
-              {
-                n: counts.all,
-                p: counts.pending,
-                a: counts.abnormal,
-              },
-            )}
+            footer={
+              /*
+                Every count is a way in: a number the reader cannot click is
+                a number he has to go and look for.
+              */
+              <TreeFoot
+                parts={[
+                  {
+                    key: "rules",
+                    label: t("office.tree.footRules", "规则 {{n}} 条", {
+                      n: counts.all,
+                    }),
+                    onClick: () => {
+                      setSelectedId("group:rules");
+                      setPanelTab("content");
+                    },
+                  },
+                  {
+                    key: "pending",
+                    label: t("office.tree.footPending", "待审 {{p}}", {
+                      p: counts.pending,
+                    }),
+                    onClick: () => setTab("pending"),
+                  },
+                  {
+                    key: "abnormal",
+                    label: t("office.tree.footAbnormal", "异常落点 {{a}}", {
+                      a: counts.abnormal,
+                    }),
+                    onClick: () => {
+                      setSelectedId("office");
+                      setPanelTab("ledger");
+                    },
+                  },
+                ]}
+              />
+            }
           />
 
           <section className={styles.panelPane}>
@@ -931,9 +1005,22 @@ export default function OfficePage() {
                   onClick={() => setPanelTab("ledger")}
                 >
                   {t("office.panel.ledger", "投影台账")}
+                  {scopedAbnormal.length > 0 ? (
+                    <span className={styles.panelTabBadge}>
+                      {scopedAbnormal.length}
+                    </span>
+                  ) : null}
                 </button>
               </div>
-              <Button size="small" onClick={() => setCreating(true)}>
+              <Button
+                size="small"
+                onClick={() => {
+                  // the rule is written for the place the reader stands in
+                  setCreateScope(scopeForSelection.scope);
+                  setCreateScopeKey(scopeForSelection.scopeKey);
+                  setCreating(true);
+                }}
+              >
                 {t("office.rule.create", "新建规范")}
               </Button>
             </div>
@@ -1010,7 +1097,7 @@ export default function OfficePage() {
       >
         <div className={styles.modalGrid}>
           <label className={styles.modalField}>
-            <span>{t("office.rule.scope", "层级")}</span>
+            <span>{t("office.rule.scopeLabel", "层级")}</span>
             <Select
               value={createScope}
               onChange={(value) => setCreateScope(value)}

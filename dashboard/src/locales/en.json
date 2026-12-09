@@ -9019,6 +9019,9 @@
       "expand": "Expand",
       "collapse": "Collapse",
       "matches": "{{n}} / {{total}} matched",
+      "footRules": "Rules {{n}}",
+      "footPending": "Pending {{p}}",
+      "footAbnormal": "Abnormal targets {{a}}",
       "viewTree": "Tree",
       "viewList": "List",
       "expandAll": "Expand all",
@@ -9085,7 +9088,7 @@
       "empty": "No bots yet",
       "workspace": "Workspaces",
       "workspaceUnknown": "No workspace",
-      "open": "Open"
+      "openDetail": "Open this bot"
     },
     "rule": {
       "untitled": "Untitled rule",
@@ -9116,7 +9119,7 @@
       "create": "New rule",
       "createTitle": "New rule (draft)",
       "created": "Draft created",
-      "scope": "Layer",
+      "scopeLabel": "Layer",
       "scopeKeyPlaceholder": "e.g. workspaces/alpha",
       "titleLabel": "Title",
       "scope": {
@@ -9148,6 +9151,7 @@
     "pending": {
       "empty": "No rules waiting for review",
       "approve": "Approve",
+      "reapprove": "Project again",
       "reject": "Reject",
       "rejectTitle": "Reject this rule",
       "rejectHint": "A rejected rule goes back to draft — please state why.",

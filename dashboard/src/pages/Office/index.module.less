@@ -83,6 +83,28 @@
   color: var(--fn-text-tertiary);
 }
 
+.treeFootLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+/* the counts under the tree are ways in, not decoration */
+.treeFootLink {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: var(--fn-font-mono);
+  font-size: 11px;
+  color: inherit;
+  cursor: pointer;
+  transition: color var(--fn-transition-fast);
+}
+
+.treeFootLink:hover {
+  color: var(--office-accent);
+}
+
 .treeHost {
   position: absolute;
   inset: 0;
@@ -196,6 +218,13 @@
 
 .treeLabelDim {
   opacity: 0.24;
+}
+
+/* A hit of the search: the tree is already cut down to the hits and their
+   path, so the hit is the one that stands out. */
+.treeLabelHit {
+  color: var(--fn-text-primary);
+  font-weight: 600;
 }
 
 .treeLabelName {
@@ -1032,7 +1061,8 @@
 @media (max-width: 900px) {
   .workbench {
     grid-template-columns: 1fr;
-    grid-template-rows: 300px 1fr;
+    /* the tree keeps a workable height — 300px hid most of it */
+    grid-template-rows: minmax(260px, 38vh) 1fr;
   }
 
   .treePane {

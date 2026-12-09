@@ -36,6 +36,7 @@ import ApprovalPanel from "./components/ApprovalPanel";
 import RuleCard from "./components/RuleCard";
 import RuleBody from "./components/RuleBody";
 import TreePane from "./components/TreePane";
+import TreeFoot from "./components/TreeFoot";
 import FactGrid from "./components/FactGrid";
 import PanelShell, { PanelList } from "./components/PanelShell";
 import { agentRootDir } from "./components/effectiveBaseline";
@@ -44,7 +45,8 @@ import {
   findNode,
   groupProjections,
   nodePath,
-  ruleIdsUnder,
+  rulesForNode,
+  workspaceRulesUnder,
 } from "./components/officeTree";
 import { scopeLabel } from "./components/labels";
 import styles from "./index.module.less";
@@ -92,9 +94,7 @@ export default function OfficeWorkspacePage() {
           return [] as OfficeRuleProjection[];
         }),
       ]);
-      const own = allRules.filter(
-        (rule) => normalize(rule.scope_key) === normalize(workspaceKey),
-      );
+      const own = workspaceRulesUnder(workspaceKey, allRules);
       setRules(own);
       setProjections(
         allProjections.filter((projection) =>
@@ -213,13 +213,9 @@ export default function OfficeWorkspacePage() {
   /**
    * The rules under the selected node — the scope of the approval tab.
    */
-  const scopedRuleIds = useMemo(
-    () => new Set(ruleIdsUnder(selectedNode)),
-    [selectedNode],
-  );
   const scopedRules = useMemo(
-    () => rules.filter((rule) => scopedRuleIds.has(rule.rule_id)),
-    [rules, scopedRuleIds],
+    () => rulesForNode(selectedNode, rules, workspaceAgents),
+    [selectedNode, rules, workspaceAgents],
   );
 
   const panelBody = (() => {
@@ -384,12 +380,14 @@ export default function OfficeWorkspacePage() {
             />
           }
         >
-          <Link
-            className={styles.panelLink}
-            to={`/office/agents/${encodeURIComponent(agentId)}`}
-          >
-            {t("office.roster.open", "进入")}
-          </Link>
+          <p>
+            <Link
+              className={styles.officeAgentLink}
+              to={`/office/agents/${encodeURIComponent(agentId)}`}
+            >
+              {t("office.roster.openDetail", "打开这个 bot 的主页")}
+            </Link>
+          </p>
         </PanelShell>
       );
     }
@@ -480,15 +478,29 @@ export default function OfficeWorkspacePage() {
             setSelectedId(id);
             setPanelTab("content");
           }}
-          footer={t(
-            "office.tree.counts",
-            "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
-            {
-              n: rules.length,
-              p: rules.filter((rule) => rule.status === "pending").length,
-              a: projections.filter((p) => p.state !== "applied").length,
-            },
-          )}
+          footer={
+            <TreeFoot
+              parts={[
+                {
+                  key: "rules",
+                  label: t("office.tree.footRules", "规则 {{n}} 条", {
+                    n: rules.length,
+                  }),
+                  onClick: () => {
+                    setSelectedId("group:rules");
+                    setPanelTab("content");
+                  },
+                },
+                {
+                  key: "pending",
+                  label: t("office.tree.footPending", "待审 {{p}}", {
+                    p: rules.filter((rule) => rule.status === "pending").length,
+                  }),
+                  onClick: () => setPanelTab("approval"),
+                },
+              ]}
+            />
+          }
         />
 
         <section className={styles.panelPane}>

@@ -186,6 +186,9 @@ function ThemedApp() {
       locale={antdLocale}
       getPopupContainer={popupLayer}
       spin={{ indicator: <OctopSpinner /> }}
+      // antd puts a space between two Chinese characters in a button
+      // ("进 入", "更 多", "批 准"). It reads as a typo, so it is off.
+      button={{ autoInsertSpace: false }}
     >
       <AntdAppProvider>
         <DesktopChromeProvider value={desktopChrome}>

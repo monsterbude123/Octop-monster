@@ -22,7 +22,13 @@ import { message } from "@/utils/antdMessage";
 import { EmptyState } from "../../../components/EmptyState";
 import { ListSkeleton } from "../../../components/Skeleton";
 import type { OfficeRuleSpec } from "../../../api/types/officeRules";
-import { approveRule, canApprove, canReject, rejectRule } from "./approval";
+import {
+  approveLabel,
+  approveRule,
+  canApprove,
+  canReject,
+  rejectRule,
+} from "./approval";
 import ScopeChip from "./ScopeChip";
 import StatusChip from "./StatusChip";
 import { scopeLabel } from "./labels";
@@ -129,7 +135,7 @@ export default function ApprovalPanel({
                       loading={busyId === rule.rule_id}
                       onClick={() => void approve(rule)}
                     >
-                      {t("office.pending.approve", "批准")}
+                      {approveLabel(rule.status, t)}
                     </Button>
                   ) : null}
                   {canReject(rule.status) ? (

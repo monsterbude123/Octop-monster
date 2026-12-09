@@ -28,7 +28,13 @@ import type {
 } from "../../../api/types/officeRules";
 import type { OctopAgent } from "../../../context/AgentContext";
 import { buildUnifiedDiff } from "../../../utils/officeDiff";
-import { approveRule, canApprove, canReject, rejectRule } from "./approval";
+import {
+  approveLabel,
+  approveRule,
+  canApprove,
+  canReject,
+  rejectRule,
+} from "./approval";
 import {
   loadEffectiveBaseline,
   type EffectiveBaseline,
@@ -205,7 +211,7 @@ export default function PendingPanel({
                     loading={busyId === rule.rule_id}
                     onClick={() => void approve(rule)}
                   >
-                    {t("office.pending.approve", "批准")}
+                    {approveLabel(rule.status, t)}
                   </Button>
                 ) : null}
                 {canReject(rule.status) ? (
@@ -298,7 +304,7 @@ export default function PendingPanel({
                 loading={busyId === selected.rule_id}
                 onClick={() => void approve(selected)}
               >
-                {t("office.pending.approve", "批准")}
+                {approveLabel(selected.status, t)}
               </Button>
               <Button
                 danger

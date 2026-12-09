@@ -6,8 +6,7 @@
  * node carries the id of the thing it stands for, so the panel can resolve
  * it back to the record (`rule:<rule_id>`, `ws:<path>`, `bot:<agent_id>` …).
  */
-import type { OfficeHealthLike } from "./treeTypes";
-import type { TreeNode } from "./RuleTree";
+import type { OfficeHealthLike, TreeNode } from "./treeTypes";
 import type {
   OfficeProjectionState,
   OfficeRuleProjection,
@@ -428,28 +427,232 @@ export function findNode(
 }
 
 /**
- * How many nodes the search text hits, and how many there are in all.
+ * Does a scope key point into this directory?
  *
- * The tree dims what does not match, so the reader has to be told how much
- * is left: "12 / 48" says more than a tree that silently stays dim.
+ * A workspace rule carries the **directory** it was written for
+ * (`/workspace/office-conflict`), while the workspace itself is the root
+ * the bots work in (`/`). The old comparison was an equality, so every
+ * workspace rule looked like it belonged to no workspace at all — the page
+ * said "0 rules" while the rules were right there. Containment is the
+ * relation the two fields actually have.
  */
-export function countMatches(
+export function scopeKeyUnder(scopeKey: string, root: string): boolean {
+  const key = scopeKey.replace(/\\/g, "/").replace(/\/+$/, "");
+  const base = root.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!key) return false;
+  if (!base) return true;
+  return key === base || key.startsWith(`${base}/`);
+}
+
+/**
+ * The rules that speak to a node — the one answer to "what applies here".
+ *
+ * The three office pages answered this question three different ways, so
+ * the same bot showed a different set of rules depending on the page he
+ * was standing on. This is the single owner now:
+ *
+ *   - the office root and the rule group: every rule;
+ *   - a scope node: the rules of that layer;
+ *   - a rule node: that rule;
+ *   - a bot node: the office level (it applies to every bot), the bot's own
+ *     level, and the workspace and project levels under the directory the
+ *     bot works in;
+ *   - a workspace node: the workspace level rules under that directory.
+ */
+export function rulesForNode(
+  node: TreeNode | null,
+  rules: OfficeRuleSpec[],
+  agents: OctopAgent[],
+): OfficeRuleSpec[] {
+  if (!node) return [];
+  const id = node.id;
+  // the roots of the three pages and the rule group: everything the page
+  // holds applies here
+  if (id === "office" || id === "agent" || id === "group:rules") return rules;
+  if (id.startsWith("rule:")) {
+    const ruleId = id.slice("rule:".length);
+    return rules.filter((rule) => rule.rule_id === ruleId);
+  }
+  if (id.startsWith("scope:")) {
+    const scope = id.slice("scope:".length);
+    return rules.filter((rule) => rule.scope === scope);
+  }
+  if (id.startsWith("bot:")) {
+    const agentId = id.slice("bot:".length);
+    const agent = agents.find((item) => item.agent_id === agentId);
+    return agent ? applicableRulesForAgent(agent, rules) : [];
+  }
+  if (id.startsWith("ws:")) {
+    const path = id.slice("ws:".length);
+    return rules.filter(
+      (rule) =>
+        rule.scope === "workspace" && scopeKeyUnder(rule.scope_key, path),
+    );
+  }
+  if (id.startsWith("workspace:")) {
+    const key = id.slice("workspace:".length);
+    return rules.filter(
+      (rule) =>
+        rule.scope === "workspace" && scopeKeyUnder(rule.scope_key, key),
+    );
+  }
+  return [];
+}
+
+/**
+ * The workspace rules that live under a directory.
+ *
+ * A workspace rule is written for a directory **under** the workspace.
+ * The old comparison was an equality between the rule's own directory and
+ * the workspace root, so the page said "0 rules" while the rules were
+ * right there.
+ */
+export function workspaceRulesUnder(
+  root: string,
+  rules: OfficeRuleSpec[],
+): OfficeRuleSpec[] {
+  return rules.filter(
+    (rule) => rule.scope === "workspace" && scopeKeyUnder(rule.scope_key, root),
+  );
+}
+
+/**
+ * The rules written for this bot itself — the bot level.
+ *
+ * A separate question from "适用规则": a bot level rule is written **for**
+ * this bot, the applicable rules also include the levels above and below.
+ */
+export function ownRulesForAgent(
+  agent: OctopAgent,
+  rules: OfficeRuleSpec[],
+): OfficeRuleSpec[] {
+  return rules.filter(
+    (rule) => rule.scope === "agent" && rule.scope_key === agent.agent_id,
+  );
+}
+
+/**
+ * The rules that speak to one bot — the one answer to "适用规则".
+ *
+ * The office page and the bot page used to answer this question
+ * differently: the office page counted only the bot level rules, the bot
+ * page counted the office level and the bot level ones. The same bot
+ * therefore showed two different lists depending on the page it stood on.
+ *
+ * A bot works in a directory: the office level applies to every bot, the
+ * bot level to this bot, and the workspace / project levels to the
+ * directories **under** the one it works in (a workspace rule is written
+ * for a directory, the bot meets it through the projects below its root).
+ */
+export function applicableRulesForAgent(
+  agent: OctopAgent,
+  rules: OfficeRuleSpec[],
+): OfficeRuleSpec[] {
+  const root = agentRootDir(agent);
+  return rules.filter(
+    (rule) =>
+      rule.scope === "office" ||
+      (rule.scope === "agent" && rule.scope_key === agent.agent_id) ||
+      ((rule.scope === "workspace" || rule.scope === "project") &&
+        root !== null &&
+        scopeKeyUnder(rule.scope_key, root)),
+  );
+}
+
+/**
+ * The projection rows that belong to a node.
+ *
+ * The ledger tab used to show the same global list for every node, so the
+ * reader could not tell what a bot had of its own. It now follows the
+ * selection: a bot sees the rows written into its own workspace, a scope
+ * node sees the rows of its rules.
+ */
+export function projectionsForNode(
+  node: TreeNode | null,
+  projections: OfficeRuleProjection[],
+  rules: OfficeRuleSpec[],
+  agents: OctopAgent[],
+): OfficeRuleProjection[] {
+  const scope = new Set(
+    rulesForNode(node, rules, agents).map((rule) => rule.rule_id),
+  );
+  const agentId = node?.id.startsWith("bot:")
+    ? node.id.slice("bot:".length)
+    : null;
+  return projections.filter((row) => {
+    if (!scope.has(row.rule_id)) return false;
+    if (agentId && row.target_kind === "agent_workspace") {
+      return row.target_id === agentId;
+    }
+    return true;
+  });
+}
+
+/**
+ * The search of the tree — one computation, used by the tree and by the
+ * counter above it.
+ *
+ * The tree used to *dim* what did not match and count on a different tree
+ * than the one it dimmed, so the counter could say "1 match" while the
+ * match was not on the screen. A search that a reader cannot check is a
+ * search that lies.
+ *
+ * The search now **filters**: what stays is the match and the path to it,
+ * the same way a file browser shows the result of a search. The counter
+ * counts the hits of this very tree.
+ */
+export interface TreeSearch {
+  /** The nodes whose own text matches. */
+  matched: Set<string>;
+  /** The path that leads to a match — those nodes have to be open. */
+  ancestors: Set<string>;
+  /** The tree with everything that leads to nothing removed. */
+  filtered: TreeNode[];
+  /** How many nodes are left on the screen. */
+  visible: number;
+}
+
+function countNodes(nodes: TreeNode[]): number {
+  let total = 0;
+  for (const node of nodes) {
+    total += 1 + countNodes(node.children ?? []);
+  }
+  return total;
+}
+
+export function matchTree(
   nodes: TreeNode[],
   query: string,
-): { matched: number; total: number } {
+  keep?: Set<string>,
+): TreeSearch {
   const needle = query.trim().toLowerCase();
-  let matched = 0;
-  let total = 0;
-  const walk = (list: TreeNode[]) => {
+  const matched = new Set<string>();
+  const ancestors = new Set<string>();
+  // without a search the tree is the tree — nothing is cut away
+  if (!needle) {
+    return { matched, ancestors, filtered: nodes, visible: countNodes(nodes) };
+  }
+  const walk = (list: TreeNode[], trail: string[]): TreeNode[] => {
+    const kept: TreeNode[] = [];
     for (const node of list) {
-      total += 1;
       const haystack = `${node.name} ${node.meta ?? ""}`.toLowerCase();
-      if (needle && haystack.includes(needle)) matched += 1;
-      walk(node.children ?? []);
+      const hit = haystack.includes(needle);
+      const wanted = keep?.has(node.id) ?? false;
+      const children = walk(node.children ?? [], [...trail, node.id]);
+      if (!hit && !wanted && children.length === 0) continue;
+      if (hit) {
+        matched.add(node.id);
+        for (const ancestor of trail) ancestors.add(ancestor);
+      } else if (wanted) {
+        // the selected node stays visible while the reader searches
+        for (const ancestor of trail) ancestors.add(ancestor);
+      }
+      kept.push({ ...node, children });
     }
+    return kept;
   };
-  walk(nodes);
-  return { matched, total };
+  const filtered = walk(nodes, []);
+  return { matched, ancestors, filtered, visible: countNodes(filtered) };
 }
 
 /**

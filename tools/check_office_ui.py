@@ -20,6 +20,12 @@ for. Every assertion is about a defect that really happened:
 14. tree indents by level           — the rows sit under their parent, not in a column
 15. package panel shows its content  — the panel answers "what is in this package"
 16. bot panel shows its attributes   — the panel answers "what is this bot"
+17. no jump as the primary action  — a jump is a link in the body, not the head
+18. the search has one owner       — the tree, the counter and the branch read one result
+19. the applicable rules have one owner — the pages do not decide it themselves
+20. the panel follows the selection — the ledger shows the rows of the node
+21. no space between two characters — antd would print "进 入"
+22. the locale keys are unique      — a repeated key silently loses the first value
 
 Usage:
     python tools/check_office_ui.py [--root <office dir>] [--json]
@@ -44,6 +50,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ROOT = REPO_ROOT / "dashboard" / "src" / "pages" / "Office"
+# a mutation may point at a file next to the office dir (the app provider,
+# the locale files) — it is copied next to the copy of the office dir
+APP_SCOPE = "app:"
 
 
 @dataclass
@@ -696,6 +705,214 @@ def _css_blocks(text: str, selector: str) -> list[str]:
     return blocks
 
 
+def check_no_jump_primary_action(root: Path) -> list[Violation]:
+    """
+    A jump is not an attribute of a node.
+
+    The bot panel carried a solid primary button "进 入" in its head. The
+    head of a panel belongs to the node itself, and a solid button there
+    says "this is the main thing" while the panel still had nothing to
+    show. The jump is a link in the body now.
+    """
+    return _scan(
+        root,
+        re.compile(r"primary=\{\{[^}]*?(navigate\(|office\.roster\.open)", re.S),
+        "no-jump-primary-action",
+        "a navigation is the primary action of the panel — the head belongs "
+        "to the node, a jump is a link in the body",
+        {".tsx"},
+    )
+
+
+def check_search_single_source(root: Path) -> list[Violation]:
+    """
+    The tree, the counter and the branch that has to open read one
+    computation.
+
+    The counter used to count on the **original** tree while the tree dimmed
+    the **visible** one, so it could say "1 match" while the match was not
+    on the screen. A counter that cannot be checked against the tree in
+    front of the reader is a lie.
+    """
+    out: list[Violation] = []
+    pane = root / "components" / "TreePane.tsx"
+    tree = root / "components" / "RuleTree.tsx"
+    if not pane.exists() or not tree.exists():
+        return [
+            Violation(
+                "search-single-source",
+                "components/TreePane.tsx",
+                0,
+                "the tree owners are missing",
+            )
+        ]
+    pane_text = pane.read_text(encoding="utf-8", errors="replace")
+    if "matchTree(" not in pane_text:
+        out.append(
+            Violation(
+                "search-single-source",
+                "components/TreePane.tsx",
+                0,
+                "the search is not computed by matchTree — the tree and the "
+                "counter have to read one result",
+            )
+        )
+    tree_text = tree.read_text(encoding="utf-8", errors="replace")
+    if "matchingIds" in tree_text:
+        out.append(
+            Violation(
+                "search-single-source",
+                "components/RuleTree.tsx",
+                0,
+                "the tree counts the hits itself — the search has one owner",
+            )
+        )
+    return out
+
+
+def check_applicable_rules_one_owner(root: Path) -> list[Violation]:
+    """
+    "适用规则" had three answers: the office page counted the bot level
+    rules, the bot page counted the office and the bot level ones, the
+    workspace page counted the rules with an equal scope key. The same bot
+    therefore showed two different lists depending on the page it stood
+    on. The pages ask the owner (components/officeTree.ts).
+    """
+    out: list[Violation] = []
+    for path in _source_files(root):
+        if path.suffix != ".tsx":
+            continue
+        if path.name == "officeTree.ts":
+            continue
+        for index, line in enumerate(
+            path.read_text(encoding="utf-8", errors="replace").splitlines(),
+            start=1,
+        ):
+            if re.search(r"rule\.(scope|scope_key)\s*==", line):
+                out.append(
+                    Violation(
+                        "applicable-rules-one-owner",
+                        _rel(root, path),
+                        index,
+                        "the page decides which rules apply — use the owner "
+                        "in components/officeTree.ts",
+                    )
+                )
+    return out
+
+
+def check_panel_follows_selection(root: Path) -> list[Violation]:
+    """
+    The ledger showed the same global list for every node, so the reader
+    could not tell what a bot had of its own. It follows the selection.
+    """
+    out: list[Violation] = []
+    page = root / "index.tsx"
+    if not page.exists():
+        return [
+            Violation(
+                "panel-follows-selection",
+                "index.tsx",
+                0,
+                "the office page is missing",
+            )
+        ]
+    text = page.read_text(encoding="utf-8", errors="replace")
+    if "projectionsForNode(" not in text:
+        out.append(
+            Violation(
+                "panel-follows-selection",
+                "index.tsx",
+                0,
+                "the ledger does not follow the selection — it shows the "
+                "same rows for every node",
+            )
+        )
+    return out
+
+
+def check_no_two_char_button_space(root: Path) -> list[Violation]:
+    """
+    antd puts a space between two Chinese characters in a button: "进 入",
+    "更 多", "批 准". It reads as a typo, and it is on every button of the
+    product — so it is switched off once, at the provider.
+    """
+    out: list[Violation] = []
+    app = root.parents[1] / "App.tsx"
+    if not app.exists():
+        return [
+            Violation(
+                "no-two-char-button-space",
+                "App.tsx",
+                0,
+                "the app provider is missing",
+            )
+        ]
+    text = app.read_text(encoding="utf-8", errors="replace")
+    if "autoInsertSpace: false" not in text:
+        out.append(
+            Violation(
+                "no-two-char-button-space",
+                "App.tsx",
+                0,
+                "antd would print '进 入' — the space between two Chinese "
+                "characters is not switched off",
+            )
+        )
+    return out
+
+
+def check_locale_keys_are_unique(root: Path) -> list[Violation]:
+    """
+    A locale file with the same key twice keeps the **last** value — the
+    first one is silently gone. The office scope label was both a string
+    ("层级") and an object (the four layers), so the dialog printed the
+    i18next error instead of the label.
+    """
+    out: list[Violation] = []
+    for name in ("zh.json", "en.json"):
+        path = root.parents[1] / "locales" / name
+        if not path.exists():
+            out.append(
+                Violation(
+                    "locale-keys-are-unique",
+                    f"locales/{name}",
+                    0,
+                    "the locale file is missing",
+                )
+            )
+            continue
+        for key in _duplicate_keys(path):
+            out.append(
+                Violation(
+                    "locale-keys-are-unique",
+                    f"locales/{name}",
+                    0,
+                    f"the key '{key}' is written twice — the first value is "
+                    "silently lost",
+                )
+            )
+    return out
+
+
+def _duplicate_keys(path: Path) -> list[str]:
+    """The keys a json file carries twice."""
+    import json
+
+    found: list[str] = []
+
+    def hook(pairs):
+        seen: set[str] = set()
+        for key, _ in pairs:
+            if key in seen and key not in found:
+                found.append(key)
+            seen.add(key)
+        return dict(pairs)
+
+    json.loads(path.read_text(encoding="utf-8", errors="replace"), object_pairs_hook=hook)
+    return found
+
+
 CHECKS = (
     ("no-hardcoded-token-fallback", check_no_hardcoded_token_fallback),
     ("no-antd-empty", check_no_antd_empty),
@@ -714,6 +931,12 @@ CHECKS = (
     ("package-panel-shows-content", check_package_panel_shows_content),
     ("bot-panel-shows-attributes", check_bot_panel_shows_attributes),
     ("panel-rows-do-not-squeeze", check_panel_rows_do_not_squeeze),
+    ("no-jump-primary-action", check_no_jump_primary_action),
+    ("search-single-source", check_search_single_source),
+    ("applicable-rules-one-owner", check_applicable_rules_one_owner),
+    ("panel-follows-selection", check_panel_follows_selection),
+    ("no-two-char-button-space", check_no_two_char_button_space),
+    ("locale-keys-are-unique", check_locale_keys_are_unique),
 )
 
 
@@ -817,6 +1040,39 @@ MUTATIONS: tuple[tuple, ...] = (
         ".panelRow {\n  display: flex;\n  flex-direction: column;",
         ".panelRow {\n  display: flex;\n  flex-direction: row;",
     ),
+    (
+        "no-jump-primary-action",
+        "index.tsx",
+        'export const Injected = <PanelShell title="x" primary={{ label: t("office.roster.open", "进入"), onClick: () => navigate("/x") }} />;\n',
+    ),
+    (
+        "search-single-source",
+        "components/RuleTree.tsx",
+        "const matchingIds = (placed: unknown, query: unknown) => placed;\n",
+    ),
+    (
+        "applicable-rules-one-owner",
+        "index.tsx",
+        'export const Injected = rules.filter((rule) => rule.scope === "agent");\n',
+    ),
+    (
+        "panel-follows-selection",
+        "index.tsx",
+        "projectionsForNode(selectedNode, projections, rules, agents)",
+        "projections",
+    ),
+    (
+        "no-two-char-button-space",
+        "app:App.tsx",
+        "autoInsertSpace: false",
+        "autoInsertSpace: true",
+    ),
+    (
+        "locale-keys-are-unique",
+        "app:locales/zh.json",
+        '      "scopeLabel": "层级",',
+        '      "scopeLabel": "层级",\n      "scopeLabel": "层级",',
+    ),
 )
 
 
@@ -828,9 +1084,20 @@ def selftest(root: Path) -> int:
         # three items = append, four items = replace
         old, new = ("", mutation[2]) if len(mutation) == 3 else (mutation[2], mutation[3])
         with tempfile.TemporaryDirectory() as tmp:
-            copy = Path(tmp) / "Office"
+            # the office dir sits two levels under the app src, so the
+            # provider and the locale files stay reachable from the copy
+            copy = Path(tmp) / "a" / "b" / "Office"
+            copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(root, copy)
-            target = copy / relative
+            if relative.startswith(APP_SCOPE):
+                tail = relative[len(APP_SCOPE):]
+                target = copy.parents[1] / tail
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(
+                    REPO_ROOT / "dashboard" / "src" / tail, target
+                )
+            else:
+                target = copy / relative
             text = target.read_text(encoding="utf-8")
             if old:
                 if old not in text:

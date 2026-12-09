@@ -58,16 +58,19 @@ import ApprovalPanel from "./components/ApprovalPanel";
 import RuleCard from "./components/RuleCard";
 import RuleBody from "./components/RuleBody";
 import TreePane from "./components/TreePane";
+import TreeFoot from "./components/TreeFoot";
 import FactGrid from "./components/FactGrid";
 import PanelShell, { PanelList } from "./components/PanelShell";
 import { agentRootDir } from "./components/effectiveBaseline";
 import {
+  applicableRulesForAgent,
   buildAgentTree,
   findNode,
   groupProjections,
   nodePath,
-  ruleIdsUnder,
+  rulesForNode,
 } from "./components/officeTree";
+import { scopeLabel } from "./components/labels";
 import styles from "./index.module.less";
 
 interface SkillSummary {
@@ -174,7 +177,6 @@ export default function OfficeAgentPage() {
       setMemory(counts);
       setGit(status);
 
-      // 适用规则：办公区级（对每个 bot 生效）+ 本 bot 级。
       const [allRules, allProjections] = await Promise.all([
         officeRulesApi.list().catch((err) => {
           setLoadError(String(err));
@@ -185,17 +187,11 @@ export default function OfficeAgentPage() {
           return [] as OfficeRuleProjection[];
         }),
       ]);
-      const applicable = allRules.filter(
-        (rule) =>
-          rule.scope === "office" ||
-          (rule.scope === "agent" && rule.scope_key === agentId),
-      );
-      setRules(applicable);
-      setProjections(
-        allProjections.filter((projection) =>
-          applicable.some((rule) => rule.rule_id === projection.rule_id),
-        ),
-      );
+      // Which of them apply to *this* bot is decided by one owner
+      // (components/officeTree.ts) — the same answer the office page gives
+      // for the same bot.
+      setRules(allRules);
+      setProjections(allProjections);
 
       const latest = threadList[0];
       if (latest?.thread_id) {
@@ -226,9 +222,25 @@ export default function OfficeAgentPage() {
     [agentId],
   );
 
+  /**
+   * The rules that apply to this bot — the office level (it applies to
+   * every bot), the bot level and the workspace / project levels under
+   * the directory the bot works in.
+   */
+  const applicableRules = useMemo(
+    () => (agent ? applicableRulesForAgent(agent, rules) : []),
+    [agent, rules],
+  );
+  const applicableProjections = useMemo(
+    () =>
+      projections.filter((row) =>
+        applicableRules.some((rule) => rule.rule_id === row.rule_id),
+      ),
+    [projections, applicableRules],
+  );
   const projectionsByRule = useMemo(
-    () => groupProjections(projections),
-    [projections],
+    () => groupProjections(applicableProjections),
+    [applicableProjections],
   );
 
   const tree = useMemo(
@@ -236,8 +248,8 @@ export default function OfficeAgentPage() {
       buildAgentTree({
         t: tRef.current,
         agentName: agent?.name ?? agentId,
-        rules,
-        projections,
+        rules: applicableRules,
+        projections: applicableProjections,
         skills,
         subagents: subagents.map((sub) => ({ slug: sub.slug, name: sub.name })),
         hasSoul: !!soul,
@@ -252,8 +264,8 @@ export default function OfficeAgentPage() {
     [
       agent?.name,
       agentId,
-      rules,
-      projections,
+      applicableRules,
+      applicableProjections,
       skills,
       subagents,
       soul,
@@ -315,17 +327,15 @@ export default function OfficeAgentPage() {
   /**
    * The rules under the selected node — the scope of the approval tab.
    */
-  const scopedRuleIds = useMemo(
-    () => new Set(ruleIdsUnder(selectedNode)),
-    [selectedNode],
-  );
   const scopedRules = useMemo(
-    () => rules.filter((rule) => scopedRuleIds.has(rule.rule_id)),
-    [rules, scopedRuleIds],
+    () => rulesForNode(selectedNode, applicableRules, agent ? [agent] : []),
+    [selectedNode, applicableRules, agent],
   );
 
   const panelBody = (() => {
-    if (loading && rules.length === 0) return <ListSkeleton rows={4} />;
+    if (loading && applicableRules.length === 0) {
+      return <ListSkeleton rows={4} />;
+    }
 
     if (panelTab === "approval") {
       return (
@@ -373,10 +383,10 @@ export default function OfficeAgentPage() {
           lead={t("office.agent.rulesLead", "在这个 bot 身上生效的规则")}
         >
           <PanelList
-            items={rules.map((rule) => ({
+            items={applicableRules.map((rule) => ({
               id: "rule:" + rule.rule_id,
               name: rule.title || t("office.rule.untitled", "未命名规范"),
-              meta: rule.scope,
+              meta: scopeLabel(rule.scope, t),
             }))}
             onSelect={setSelectedId}
           />
@@ -775,15 +785,31 @@ export default function OfficeAgentPage() {
             setSelectedId(id);
             setPanelTab("content");
           }}
-          footer={t(
-            "office.tree.counts",
-            "规则 {{n}} 条 · 待审 {{p}} · 异常落点 {{a}}",
-            {
-              n: rules.length,
-              p: rules.filter((rule) => rule.status === "pending").length,
-              a: projections.filter((p) => p.state !== "applied").length,
-            },
-          )}
+          footer={
+            <TreeFoot
+              parts={[
+                {
+                  key: "rules",
+                  label: t("office.tree.footRules", "规则 {{n}} 条", {
+                    n: applicableRules.length,
+                  }),
+                  onClick: () => {
+                    setSelectedId("group:rules");
+                    setPanelTab("content");
+                  },
+                },
+                {
+                  key: "pending",
+                  label: t("office.tree.footPending", "待审 {{p}}", {
+                    p: applicableRules.filter(
+                      (rule) => rule.status === "pending",
+                    ).length,
+                  }),
+                  onClick: () => setPanelTab("approval"),
+                },
+              ]}
+            />
+          }
         />
 
         <section className={styles.panelPane}>

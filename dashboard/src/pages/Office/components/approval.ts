@@ -75,6 +75,20 @@ export function canReject(status: OfficeRuleStatus): boolean {
   return status === "pending";
 }
 
+/**
+ * The wording of the approve button follows the state.
+ *
+ * A rule that is already approved can be projected again — the backend
+ * accepts it. But calling that "批准" a second time is a lie: nobody
+ * approves an approved rule, they push it to the files again. The button
+ * says what it really does.
+ */
+export function approveLabel(status: OfficeRuleStatus, t: Translate): string {
+  return status === "approved"
+    ? t("office.pending.reapprove", "重新投影")
+    : t("office.pending.approve", "批准");
+}
+
 /** Approve a rule and say what the projection did. */
 export async function approveRule(
   rule: OfficeRuleSpec,

@@ -246,3 +246,49 @@ P1-6 bot 页默认折叠叶子组。
 - **未测**：`/office/workspaces/:id` 的非根路径形态（本机所有 bot 的 `root_dir` 都是 `/`，只能测到根目录这一种）。
 - **风险**：P0-3 的计数口径改动会让「匹配 N / 总数」的分母含义从「全树节点数」变成「可见节点数」，
   若已有别处依赖旧口径需一并核对（`grep countMatches` 当前只有 `TreePane.tsx` 一处调用，无外部依赖）。
+
+## §7 实施结果（v9，2026-12-08）
+
+用户反馈「还差很多，那个进入按钮看着很违和，也不符合语境，其他的主要是便利度上看着不符合平时
+的工作习惯」⇒ 本轮没有按 P0/P1/P2 逐条打补丁，而是重排了「信息 + 动作」的结构。五条主轴与
+13 条走查结论的对应关系：
+
+| 走查结论 | v9 做法 | 落点 |
+| --- | --- | --- |
+| P0-1 新建规范弹窗印 i18next 报错 | locale 同键两值（`office.rule.scope` 既是字符串又是对象）改为 `scopeLabel` + 对象分离；门禁新增「locale 键唯一」 | `locales/zh.json` / `en.json`、`index.tsx` |
+| P0-2 选中项不在视野内 | 选中即 `scrollIntoView({block:"nearest"})`，挂在 `.treeHost` 滚动容器上 | `components/RuleTree.tsx` |
+| P0-3 搜索命中看不见、计数与可见矛盾 | 搜索改为**过滤**（命中 + 到根路径），命中祖先自动展开，计数与高亮同源于 `matchTree` | `components/officeTree.ts` / `TreePane.tsx` |
+| P0-4 投影台账与当前节点无关 | 台账按选中节点取数（`projectionsForNode`），并加角标 | `index.tsx` |
+| P1-1 已批准仍显示「批 准」 | 审批文案按状态分流（`approveLabel`：批准 / 重新投影）；antd 两字空格全局关掉 | `components/approval.ts`、`App.tsx` |
+| P1-2 规则面板骨架不一致 | 规则节点复用同一壳（头 + 属性 + 正文），跳转降级为正文里的普通链接 | `index.tsx`、`components/PanelShell.tsx` |
+| P1-3 工作区级规则看不见 | 路径归属改**包含关系**（`scopeKeyUnder` / `workspaceRulesUnder`），不再全等 | `components/officeTree.ts`、`Workspace.tsx` |
+| P1-4 列表形态丢状态语义 | 列表与树形共用同一节点与状态色 | `components/RuleTree.tsx` |
+| P1-5 两页「适用规则」口径不同 | 单一 owner：`rulesForNode` / `applicableRulesForAgent`，三页共用 | `components/officeTree.ts` |
+| P1-6 bot 页 34 个 skill 平铺 | bot 页仍是自己的 skills 分组（保留分组，可折叠） | `components/RuleTree.tsx` |
+| P2-1 窄视口把树压到 5 行 | 窄视口树高改为 `minmax(260px, 38vh)` | `index.module.less` |
+| P2-2 页脚异常计数不可点 | 页脚计数全部变成入口（`TreeFoot`） | `components/TreeFoot.tsx` |
+| P2-3 搜索 placeholder 与范围不符 | placeholder 与实际匹配范围一致（名称 + meta） | `components/TreePane.tsx` |
+| 用户点名的「进 入」违和 | 面板头的实心主按钮删掉，跳转变成正文里的普通链接「打开这个 bot 的主页」；全站形态统一 | `index.tsx`、`Workspace.tsx` |
+| 「便利度不符合工作习惯」 | 新建规范默认作用域 = 当前选中节点（bot → bot 级 + agent_id）；台账/审批随选中；页脚计数可点 | `index.tsx` |
+
+**机器层**：门禁 `tools/check_office_ui.py` 17 → **23** 条断言（新增 6 条，每条都有能红的坏样本，
+selftest 23 个坏样本全红）；单测 `OfficeUI.test.tsx` 22 → **31** 例；真类型检查 `tsc --noEmit -p
+tsconfig.app.json` clean；构建 493 文件 = 部署 493 文件（compare_spa IDENTICAL）。
+
+**用户层**（跑着的容器 + 真实数据 5 条规则 / 15 个 bot，浏览器实跑）：
+
+| 判据 | 实测 |
+| --- | --- |
+| 界面上没有「进 入」，跳转是正文里的普通链接 | bot 面板 `primary` 按钮数 = 0，正文链接 `/office/agents/EMN3DA｜打开这个 bot 的主页` |
+| 两个汉字按钮不再插空格 | 规则面板动作按钮文本 = 「编辑内容」「更多」（不是「更 多」） |
+| 搜索命中一定可见、计数可当场核对 | 搜「口令」⇒ 计数「匹配 2 / 8」，屏幕上正好 8 行、2 行高亮 |
+| 选中滚进视野 | 选最底下的 bot ⇒ `scrollTop` 0 → 369，选中标签落在可视矩形内 |
+| 面板随选中 | 选中 bot ⇒ 台账 1 行（冲突验收）；选中「通用铁律」⇒ 台账「全部落点已投影生效」0 行 |
+| 「适用规则」两页同口径 | 办公区页 bot 面板 5 条（办公区 3 + 工作区 2），bot 页页脚「规则 5 条」 |
+| 工作区级规则不再 0 条 | 工作区页「工作区规则 2」，页脚「规则 2 条」 |
+| 新建规范落在当前所在处 | 选中 bot 后开弹窗 ⇒ 层级「bot 级」、作用域定位「EMN3DA」 |
+| 窄视口树不被压扁 | 768×1024 ⇒ 树 283px；393×852 ⇒ 树 212px 且可滚 |
+
+**没验到的**：审批按钮的真实点击（当前实例没有 pending 规则，「重新投影」文案只在单测里断言）；
+英文 locale 的界面观感（未切语言实跑）；「新建规范」保存后的落库结果（未提交真实规则，避免污染
+验收数据）。

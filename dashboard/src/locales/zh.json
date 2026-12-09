@@ -9019,6 +9019,9 @@
       "expand": "展开",
       "collapse": "收起",
       "matches": "匹配 {{n}} / {{total}}",
+      "footRules": "规则 {{n}} 条",
+      "footPending": "待审 {{p}}",
+      "footAbnormal": "异常落点 {{a}}",
       "viewTree": "树形",
       "viewList": "列表",
       "expandAll": "全部展开",
@@ -9085,7 +9088,7 @@
       "empty": "还没有 bot",
       "workspace": "办公工作区",
       "workspaceUnknown": "未绑定工作区",
-      "open": "进入"
+      "openDetail": "打开这个 bot 的主页"
     },
     "rule": {
       "untitled": "未命名规范",
@@ -9116,7 +9119,7 @@
       "create": "新建规范",
       "createTitle": "新建规范（草稿）",
       "created": "已创建草稿",
-      "scope": "层级",
+      "scopeLabel": "层级",
       "scopeKeyPlaceholder": "例如 workspaces/alpha",
       "titleLabel": "标题",
       "scope": {
@@ -9148,6 +9151,7 @@
     "pending": {
       "empty": "没有待审的规范",
       "approve": "批准",
+      "reapprove": "重新投影",
       "reject": "驳回",
       "rejectTitle": "驳回这条规范",
       "rejectHint": "驳回后规范回到草稿状态，请写明原因。",

@@ -505,6 +505,49 @@ AFFORDANCES: list[tuple[str, str, str, str, bool]] = [
         r'id === "exp:changes"',
         True,
     ),
+    # --- v9：跳转型动作不进标题行 / 搜索即定位 / 选中即可见 / 面板随选中 ---
+    (
+        "panel.jump-link",
+        "bot 跳转（正文里的普通链接，不是面板头的主按钮）",
+        "dashboard/src/pages/Office/index.tsx",
+        r"office\.roster\.openDetail",
+        True,
+    ),
+    (
+        "tree.search-filter",
+        "搜索过滤（命中 + 到根路径，其余移除）",
+        "dashboard/src/pages/Office/components/TreePane.tsx",
+        r"matchTree\(nodes, query, keep\)",
+        True,
+    ),
+    (
+        "tree.hit-reveal",
+        "命中节点的祖先自动展开（命中一定可见）",
+        "dashboard/src/pages/Office/components/RuleTree.tsx",
+        r"for \(const id of reveal\)",
+        True,
+    ),
+    (
+        "tree.scroll-into-view",
+        "选中滚进视野（任何来源的选中）",
+        "dashboard/src/pages/Office/components/RuleTree.tsx",
+        r"scrollIntoView",
+        True,
+    ),
+    (
+        "panel.ledger-follows-selection",
+        "投影台账随选中（按节点取数）",
+        "dashboard/src/pages/Office/index.tsx",
+        r"projectionsForNode\(",
+        True,
+    ),
+    (
+        "tree.foot-clickable",
+        "页脚计数可点（每个数都是一个入口）",
+        "dashboard/src/pages/Office/components/TreeFoot.tsx",
+        r"onClick=\{part\.onClick\}",
+        True,
+    ),
 ]
 
 
@@ -898,6 +941,32 @@ def render(a: dict) -> str:
         + "：树形改层级缩进（每层 18px），与列表同口径 | 维度 2："
         "「树按层级缩进而非按 depth 分列」由缺口转为在位 |"
     )
+    w(
+        "| 「那个进入按钮看着很违和，也不符合语境」 | 跳转被做成面板头的**实心主按钮**"
+        "「进 入」——头属于节点本身，跳转不是节点的属性；且全站两种形态"
+        "（办公区页是按钮、工作区页是链接） | "
+        + state("panel.jump-link")
+        + "：跳转降级为正文里的普通链接「打开这个 bot 的主页」，全站形态统一；"
+        "antd 两字按钮的空格在 provider 一次性关掉（不再出现「进 入」「更 多」） | "
+        "维度 2：「bot 跳转（正文里的普通链接）」在位；"
+        "门禁 no-jump-primary-action / no-two-char-button-space |"
+    )
+    w(
+        "| 「其他的主要是便利度上看着不符合平时的工作习惯」 | 搜索命中看不见、"
+        "计数与可见内容矛盾、选中看不见自己点了哪、台账与当前节点无关、"
+        "两页「适用规则」口径不同、工作区级规则显示 0 条 | "
+        + state(
+            "tree.search-filter",
+            "tree.hit-reveal",
+            "tree.scroll-into-view",
+            "panel.ledger-follows-selection",
+            "tree.foot-clickable",
+        )
+        + "：搜索=过滤+定位（计数与高亮同源）、命中祖先自动展开、选中滚进视野、"
+        "台账随选中、页脚计数可点；「适用规则」由 officeTree.ts 一处判定，"
+        "工作区规则按路径包含关系归属 | 维度 2：六项交互面在位；"
+        "门禁新增 6 条断言（17 → 23 条） |"
+    )
     w("")
     w("## §8 决策清单（执行状态）")
     w("")
@@ -931,12 +1000,26 @@ def render(a: dict) -> str:
     w(
         "| P2 | 包内 skill 的文件树 / 写操作 / 导出 | — | 明确不做，不挂 P0 |"
     )
+    w(
+        "| P1 | v9：跳转型动作不进标题行 / 搜索即定位 / 选中即可见 / "
+        "面板随选中 / 「适用规则」单一 owner | "
+        "RuleTree.tsx / TreePane.tsx / officeTree.ts / index.tsx / App.tsx | "
+        + state(
+            "panel.jump-link",
+            "tree.search-filter",
+            "tree.hit-reveal",
+            "tree.scroll-into-view",
+            "panel.ledger-follows-selection",
+            "tree.foot-clickable",
+        )
+        + " |"
+    )
     w("")
     w("## §9 脚本与报告登记")
     w("")
     w("- 审计脚本（唯一版本）：`tools/audit_office_topology.py`")
     w("- 报告：`docs/office-topology-audit.md`")
-    w("- 门禁：`tools/check_office_ui.py`（17 条断言，`--selftest` 证明每条都能红）")
+    w("- 门禁：`tools/check_office_ui.py`（23 条断言，`--selftest` 证明每条都能红）")
     w("")
     w("## §10 修复前后对比")
     w("")

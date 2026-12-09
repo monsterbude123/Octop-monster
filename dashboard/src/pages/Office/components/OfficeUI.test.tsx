@@ -11,7 +11,16 @@ import ProjectionTable from "./ProjectionTable";
 import RuleTree, { type TreeNode } from "./RuleTree";
 import StatusChip from "./StatusChip";
 import { PanelList } from "./PanelShell";
-import { ruleIdsUnder } from "./officeTree";
+import { approveLabel } from "./approval";
+import {
+  applicableRulesForAgent,
+  matchTree,
+  ruleIdsUnder,
+  rulesForNode,
+  scopeKeyUnder,
+  workspaceRulesUnder,
+} from "./officeTree";
+import type { OctopAgent } from "../../../context/AgentContext";
 
 const rule: OfficeRuleSpec = {
   rule_id: "rule-1",
@@ -354,6 +363,134 @@ describe("office tree — the reader opens the tree", () => {
     const childLeft = parseFloat((child as HTMLElement).style.left);
     // one level = one indent, not one column of the pane
     expect(childLeft - parentLeft).toBe(18);
+  });
+
+  it("scrolls the selected node into the view", () => {
+    const scrollIntoView = vi.fn();
+    const proto = Element.prototype as unknown as {
+      scrollIntoView?: (options?: unknown) => void;
+    };
+    const original = proto.scrollIntoView;
+    proto.scrollIntoView = scrollIntoView;
+    try {
+      render(<RuleTree nodes={tree} selectedId="rule:1" onSelect={() => {}} />);
+      // the tree has to show which node the panel is about
+      expect(scrollIntoView).toHaveBeenCalled();
+    } finally {
+      proto.scrollIntoView = original;
+    }
+  });
+});
+
+describe("office search — one computation", () => {
+  const tree: TreeNode[] = [
+    {
+      id: "root",
+      name: "办公区",
+      kind: "root",
+      children: [
+        {
+          id: "group:rules",
+          name: "规则",
+          kind: "dir",
+          children: [
+            { id: "rule:1", name: "交付纪律", kind: "rule" },
+            { id: "rule:2", name: "安全边界", kind: "rule" },
+          ],
+        },
+        { id: "bot:1", name: "worker", kind: "bot" },
+      ],
+    },
+  ];
+
+  it("cuts the tree down to the hit and the path that leads to it", () => {
+    const search = matchTree(tree, "安全");
+    expect(search.matched.size).toBe(1);
+    expect(search.matched.has("rule:2")).toBe(true);
+    // the path to the hit stays — a hit that is not on the screen is no hit
+    expect(search.ancestors.has("group:rules")).toBe(true);
+    expect(search.filtered[0].children?.map((child) => child.id)).toEqual([
+      "group:rules",
+    ]);
+    // the counter reads the same result: the hit and the three rows above it
+    expect(search.visible).toBe(3);
+  });
+
+  it("keeps the selected node visible while the reader searches", () => {
+    const search = matchTree(tree, "安全", new Set(["bot:1"]));
+    expect(
+      search.filtered[0].children?.map((child) => child.id).sort(),
+    ).toEqual(["bot:1", "group:rules"]);
+  });
+
+  it("leaves the tree alone when nothing is searched for", () => {
+    const search = matchTree(tree, "");
+    expect(search.visible).toBe(5);
+    expect(search.matched.size).toBe(0);
+  });
+});
+
+describe("office rules — one owner", () => {
+  const agent = {
+    agent_id: "bot-1",
+    name: "worker",
+    config: { backend: { root_dir: "/workspace/alpha" } },
+  } as unknown as OctopAgent;
+
+  const rules: OfficeRuleSpec[] = [
+    { ...rule, rule_id: "r-office", scope: "office", scope_key: "" },
+    { ...rule, rule_id: "r-bot", scope: "agent", scope_key: "bot-1" },
+    { ...rule, rule_id: "r-other-bot", scope: "agent", scope_key: "bot-2" },
+    {
+      ...rule,
+      rule_id: "r-ws",
+      scope: "workspace",
+      scope_key: "/workspace/alpha/team",
+    },
+    {
+      ...rule,
+      rule_id: "r-ws-elsewhere",
+      scope: "workspace",
+      scope_key: "/workspace/beta",
+    },
+  ];
+
+  it("counts a workspace rule by the directory it lives in, not by equality", () => {
+    expect(scopeKeyUnder("/workspace/alpha/team", "/workspace/alpha")).toBe(true);
+    expect(scopeKeyUnder("/workspace/alpha", "/workspace/alpha")).toBe(true);
+    expect(scopeKeyUnder("/workspace/beta", "/workspace/alpha")).toBe(false);
+    // the root holds everything below it
+    expect(scopeKeyUnder("/workspace/alpha/team", "/")).toBe(true);
+  });
+
+  it("gives the bot the office level, its own level and the levels under its root", () => {
+    expect(applicableRulesForAgent(agent, rules).map((r) => r.rule_id)).toEqual([
+      "r-office",
+      "r-bot",
+      "r-ws",
+    ]);
+  });
+
+  it("answers the same on the office page and on the bot page", () => {
+    const node: TreeNode = { id: "bot:bot-1", name: "worker", kind: "bot" };
+    expect(rulesForNode(node, rules, [agent]).map((r) => r.rule_id)).toEqual(
+      applicableRulesForAgent(agent, rules).map((r) => r.rule_id),
+    );
+  });
+
+  it("finds the workspace rules under the directory of the workspace", () => {
+    expect(
+      workspaceRulesUnder("/workspace/alpha", rules).map((r) => r.rule_id),
+    ).toEqual(["r-ws"]);
+  });
+});
+
+describe("office review wording", () => {
+  it("says what the button really does", () => {
+    const t = (_key: string, fallback: string) => fallback;
+    expect(approveLabel("pending", t)).toBe("批准");
+    // an approved rule is not approved again — it is projected again
+    expect(approveLabel("approved", t)).toBe("重新投影");
   });
 });
 

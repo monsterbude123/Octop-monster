@@ -33,18 +33,9 @@ import cx from "classnames";
 import { ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import styles from "../index.module.less";
+import type { TreeNode } from "./treeTypes";
 
-export type TreeNodeKind = "root" | "dir" | "file" | "bot" | "rule";
-export type TreeTone = "ok" | "warn" | "bad" | "plain";
-
-export interface TreeNode {
-  id: string;
-  name: string;
-  kind: TreeNodeKind;
-  meta?: string;
-  tone?: TreeTone;
-  children?: TreeNode[];
-}
+export type { TreeNode, TreeNodeKind, TreeTone } from "./treeTypes";
 
 /** The two shapes the tree can take. */
 export type TreeView = "tree" | "list";
@@ -55,8 +46,17 @@ interface RuleTreeProps {
   nodes: TreeNode[];
   selectedId: string | null;
   onSelect: (id: string) => void;
-  /** Free text filter — non matching nodes are dimmed, not removed. */
-  query?: string;
+  /**
+   * The ids the search hit. The tree is already pruned by the caller, so
+   * the hits only have to be marked — the counter and the drawing read the
+   * same computation.
+   */
+  hits?: Set<string>;
+  /**
+   * The ids whose branch has to be open: the path of every hit. A hit the
+   * reader cannot see is a hit that does not exist.
+   */
+  reveal?: Set<string>;
   ariaLabel?: string;
   /**
    * The shape of the tree. "tree" is the canvas drawing, "list" is the same
@@ -170,26 +170,6 @@ function flatten(nodes: TreeNode[]): Placed[] {
   return placed;
 }
 
-/** Ids of the nodes that match the query (a node matches on its own text). */
-function matchingIds(placed: Placed[], query: string): Set<string> {
-  const needle = query.trim().toLowerCase();
-  const hits = new Set<string>();
-  if (!needle) return hits;
-  for (const item of placed) {
-    const haystack = `${item.node.name} ${item.node.meta ?? ""}`.toLowerCase();
-    if (haystack.includes(needle)) {
-      hits.add(item.node.id);
-      // keep the path to the root visible
-      let parent = item.parentId;
-      while (parent) {
-        hits.add(parent);
-        parent = placed.find((p) => p.node.id === parent)?.parentId ?? null;
-      }
-    }
-  }
-  return hits;
-}
-
 /**
  * Drop the children of the folded nodes. The node keeps its place, only the
  * rows below it are gone — that is what folding a file tree does.
@@ -209,7 +189,8 @@ export default function RuleTree({
   nodes,
   selectedId,
   onSelect,
-  query = "",
+  hits,
+  reveal,
   ariaLabel,
   view = "tree",
   foldCommand,
@@ -222,10 +203,12 @@ export default function RuleTree({
   // measurement and the rendering disagree and the pane scrolls for nothing.
   const [labelFont, setLabelFont] = useState(LABEL_FONT);
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  /** The label of every node — the selected one is scrolled into the view. */
+  const labelRefs = useRef(new Map<string, HTMLButtonElement | null>());
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
-  const queryRef = useRef(query);
-  queryRef.current = query;
+  const hitsRef = useRef(hits);
+  hitsRef.current = hits;
 
   const toggle = useCallback((id: string) => {
     setFolded((prev) => {
@@ -334,12 +317,26 @@ export default function RuleTree({
   useEffect(() => {
     revealAncestors(selectedId);
   }, [revealAncestors, selectedId]);
+
+  /**
+   * The path of a hit has to be open.
+   *
+   * The search cuts the tree down to the matches; when the branch that
+   * holds a match is folded, the match is not on the screen and the reader
+   * searches a second time. The path of the hit is opened.
+   */
+  useEffect(() => {
+    if (!reveal || reveal.size === 0) return;
+    setFolded((prev) => {
+      const next = new Set(prev);
+      let changed = false;
+      for (const id of reveal) {
+        if (next.delete(id)) changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [reveal]);
   const placed = useMemo(() => flatten(visibleNodes), [visibleNodes]);
-  /** The list view shows every node, so it reads from the unfolded tree. */
-  const listHits = useMemo(
-    () => matchingIds(original, query),
-    [original, query],
-  );
 
   /**
    * "Open everything" / "close everything" — the command carries a sequence
@@ -425,6 +422,19 @@ export default function RuleTree({
   const contentHeight = layout.contentHeight;
   const stageWidth = layout.stageWidth;
   const labelMax = layout.labelMax;
+
+  /**
+   * The selected node has to be on the screen.
+   *
+   * The reader picks a rule in the panel, a bot in a list or a node in the
+   * breadcrumb — the tree has to show which node he is looking at. The
+   * pane scrolls the label into the view, as little as it takes.
+   */
+  useEffect(() => {
+    if (!selectedId) return;
+    const label = labelRefs.current.get(selectedId);
+    label?.scrollIntoView?.({ block: "nearest" });
+  }, [selectedId, contentHeight]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -513,8 +523,7 @@ export default function RuleTree({
       ctx.globalAlpha = 1;
 
       const selected = selectedRef.current;
-      const hits = matchingIds(placed, queryRef.current);
-      const filtering = queryRef.current.trim().length > 0;
+      const hitSet = hitsRef.current;
 
       const isOnPath = (id: string): boolean => {
         let current: Placed | undefined = placed.find((p) => p.node.id === id);
@@ -553,8 +562,7 @@ export default function RuleTree({
         const to = positions.get(item.node.id);
         if (!from || !to) continue;
         const onPath = isOnPath(item.node.id);
-        const dim = filtering && !hits.has(item.node.id);
-        ctx.globalAlpha = dim ? 0.1 : onPath ? 0.9 : 0.26;
+        ctx.globalAlpha = onPath ? 0.9 : 0.26;
         ctx.strokeStyle = rgba(colors.accent, 1);
         ctx.lineWidth = onPath ? 1.5 : 0.9;
         if (onPath) {
@@ -574,9 +582,9 @@ export default function RuleTree({
       for (const item of placed) {
         const point = positions.get(item.node.id);
         if (!point) continue;
-        const dim = filtering && !hits.has(item.node.id);
+        const isHit = hitSet?.has(item.node.id) ?? false;
         const isSelected = item.node.id === selected;
-        ctx.globalAlpha = dim ? 0.22 : 1;
+        ctx.globalAlpha = 1;
 
         if (item.node.tone === "warn" || item.node.tone === "bad") {
           ctx.strokeStyle = rgba(
@@ -594,7 +602,7 @@ export default function RuleTree({
         if (expandable.has(item.node.id)) {
           ctx.strokeStyle = rgba(
             isSelected ? colors.text : colors.accent,
-            dim ? 0.25 : 0.85,
+            0.85,
           );
           ctx.lineWidth = isSelected ? 1.4 : 1;
           ctx.beginPath();
@@ -613,15 +621,21 @@ export default function RuleTree({
             ? 2.7
             : 2.4;
         ctx.shadowColor = rgba(colors.accent, 0.9);
-        ctx.shadowBlur = isSelected ? 16 : item.node.kind === "file" ? 7 : 4;
+        ctx.shadowBlur = isSelected
+          ? 16
+          : isHit
+          ? 14
+          : item.node.kind === "file"
+          ? 7
+          : 4;
         ctx.fillStyle = isSelected
           ? rgba(colors.text, 1)
-          : rgba(colors.accent, dim ? 0.3 : 0.85);
+          : rgba(colors.accent, isHit ? 1 : 0.85);
         ctx.beginPath();
         ctx.arc(
           point.x,
           point.y,
-          isSelected ? radius + 0.9 : radius,
+          (isSelected ? radius + 0.9 : radius) + (isHit ? 0.8 : 0),
           0,
           Math.PI * 2,
         );
@@ -644,9 +658,6 @@ export default function RuleTree({
     return () => window.cancelAnimationFrame(frame);
   }, [placed, positions, stageWidth, contentHeight, expandable]);
 
-  const hits = useMemo(() => matchingIds(placed, query), [placed, query]);
-  const filtering = query.trim().length > 0;
-
   return (
     <div className={styles.treeHost} ref={hostRef}>
       {view === "list" ? (
@@ -656,7 +667,7 @@ export default function RuleTree({
           aria-label={ariaLabel}
         >
           {original.map((item) => {
-            const dim = filtering && !listHits.has(item.node.id);
+            const isHit = hits?.has(item.node.id) ?? false;
             const isSelected = item.node.id === selectedId;
             return (
               <li
@@ -671,7 +682,7 @@ export default function RuleTree({
                   type="button"
                   className={cx(
                     styles.treeListLabel,
-                    dim && styles.treeLabelDim,
+                    isHit && styles.treeLabelHit,
                   )}
                   onClick={() => onSelect(item.node.id)}
                   title={item.node.meta ?? item.node.name}
@@ -705,7 +716,7 @@ export default function RuleTree({
             {placed.map((item) => {
               const point = positions.get(item.node.id);
               if (!point) return null;
-              const dim = filtering && !hits.has(item.node.id);
+              const isHit = hits?.has(item.node.id) ?? false;
               const isFolded = folded.has(item.node.id);
               return (
                 <div key={item.node.id}>
@@ -742,7 +753,7 @@ export default function RuleTree({
                       styles.treeLabel,
                       expandable.has(item.node.id) && styles.treeLabelParent,
                       item.node.id === selectedId && styles.treeLabelSelected,
-                      dim && styles.treeLabelDim,
+                      isHit && styles.treeLabelHit,
                     )}
                     style={{
                       left: `${point.x + LABEL_OFFSET}px`,
@@ -751,6 +762,9 @@ export default function RuleTree({
                     }}
                     onClick={() => handleLabelClick(item)}
                     title={item.node.meta ?? item.node.name}
+                    ref={(element) => {
+                      labelRefs.current.set(item.node.id, element);
+                    }}
                   >
                     <span
                       className={styles.treeLabelName}

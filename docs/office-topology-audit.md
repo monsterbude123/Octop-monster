@@ -2,7 +2,7 @@
 
 ## §0 范围与跳过声明
 
-- 审计对象：`dashboard/src/pages/Office/**` 共 22 个源文件（其中测试文件 3 个，单列，不计入孤儿与暴露面） + 其引用的 API 能力面（551 个方法 / 54 个 bot 字段）。
+- 审计对象：`dashboard/src/pages/Office/**` 共 23 个源文件（其中测试文件 3 个，单列，不计入孤儿与暴露面） + 其引用的 API 能力面（551 个方法 / 54 个 bot 字段）。
 - 入口集合与依据：产品导航 `dashboard/src/routes/index.tsx` 的 `/office` `/office/workspaces/:workspaceId` `/office/agents/:agentId` 三条路由；BFS 从 router 文件出发，靠导入边 + JSX 组件边扩散（依据 = router 源码，非随手挑）。
 - BFS 跳数上限：3（默认值，过大会被动态段扩散污染）。
 - 维度 3 临时入口暴露：**适用**（路由表 + 页面文件双查）。
@@ -14,7 +14,7 @@
 | 维度 | 状态 | 数 | 占比 |
 |---|---|---|---|
 | 1 入站引用 | 适用 | 裁定能力已接 1/8（P0 1/1） · 裁定字段已展示 6/8（P0 3/3） · 办公区相关能力零引用 48 项 · bot 字段零展示 44 项 | — |
-| 2 可达性 | 适用 | REACHABLE 19 / 软孤儿 0 / 硬孤儿 0 （共 19 个 Office 文件） | 可达 100% |
+| 2 可达性 | 适用 | REACHABLE 20 / 软孤儿 0 / 硬孤儿 0 （共 20 个 Office 文件） | 可达 100% |
 | 3 临时入口暴露 | 适用 | 暴露 1 项 | — |
 | 4 生产屏蔽 | 部分适用 | 运行时守卫 0 处 / 中间件重写 不适用 / noindex 无 / 动态渲染 不适用 | — |
 | 5 设计稿与生产差异 | 不适用 | 设计稿资产 0 项 | — |
@@ -62,13 +62,13 @@
 ## §3 维度 2 可达性（REACHABLE / 软孤儿 / 硬孤儿）
 
 - 入口：`dashboard/src/routes/index.tsx`
-- REACHABLE（19）：`dashboard/src/pages/Office/Agent.tsx`、`dashboard/src/pages/Office/Workspace.tsx`、`dashboard/src/pages/Office/components/ApprovalPanel.tsx`、`dashboard/src/pages/Office/components/FactGrid.tsx`、`dashboard/src/pages/Office/components/PanelShell.tsx`、`dashboard/src/pages/Office/components/PendingPanel.tsx`、`dashboard/src/pages/Office/components/ProjectionTable.tsx`、`dashboard/src/pages/Office/components/RuleBody.tsx`、`dashboard/src/pages/Office/components/RuleCard.tsx`、`dashboard/src/pages/Office/components/RuleTree.tsx`、`dashboard/src/pages/Office/components/ScopeChip.tsx`、`dashboard/src/pages/Office/components/StatusChip.tsx`、`dashboard/src/pages/Office/components/TreePane.tsx`、`dashboard/src/pages/Office/components/approval.ts`、`dashboard/src/pages/Office/components/effectiveBaseline.ts`、`dashboard/src/pages/Office/components/labels.ts`、`dashboard/src/pages/Office/components/officeTree.ts`、`dashboard/src/pages/Office/components/treeTypes.ts`、`dashboard/src/pages/Office/index.tsx`
+- REACHABLE（20）：`dashboard/src/pages/Office/Agent.tsx`、`dashboard/src/pages/Office/Workspace.tsx`、`dashboard/src/pages/Office/components/ApprovalPanel.tsx`、`dashboard/src/pages/Office/components/FactGrid.tsx`、`dashboard/src/pages/Office/components/PanelShell.tsx`、`dashboard/src/pages/Office/components/PendingPanel.tsx`、`dashboard/src/pages/Office/components/ProjectionTable.tsx`、`dashboard/src/pages/Office/components/RuleBody.tsx`、`dashboard/src/pages/Office/components/RuleCard.tsx`、`dashboard/src/pages/Office/components/RuleTree.tsx`、`dashboard/src/pages/Office/components/ScopeChip.tsx`、`dashboard/src/pages/Office/components/StatusChip.tsx`、`dashboard/src/pages/Office/components/TreeFoot.tsx`、`dashboard/src/pages/Office/components/TreePane.tsx`、`dashboard/src/pages/Office/components/approval.ts`、`dashboard/src/pages/Office/components/effectiveBaseline.ts`、`dashboard/src/pages/Office/components/labels.ts`、`dashboard/src/pages/Office/components/officeTree.ts`、`dashboard/src/pages/Office/components/treeTypes.ts`、`dashboard/src/pages/Office/index.tsx`
 - 软孤儿（0）：无
 - 硬孤儿（0）：无
 
 ### 3.1 交互面清单（用户能碰到的动作）
 
-- 已存在 29 项 / 缺失 0 项（共 29 项）
+- 已存在 35 项 / 缺失 0 项（共 35 项）
 
 | 交互 | 归属文件 | 状态 | 文件可达 |
 |---|---|---|---|
@@ -101,6 +101,12 @@
 | bot · 轨迹 | `Agent.tsx` | 在位 | 是 |
 | bot · 记忆 | `Agent.tsx` | 在位 | 是 |
 | bot · 文件改动 | `Agent.tsx` | 在位 | 是 |
+| bot 跳转（正文里的普通链接，不是面板头的主按钮） | `index.tsx` | 在位 | 是 |
+| 搜索过滤（命中 + 到根路径，其余移除） | `TreePane.tsx` | 在位 | 是 |
+| 命中节点的祖先自动展开（命中一定可见） | `RuleTree.tsx` | 在位 | 是 |
+| 选中滚进视野（任何来源的选中） | `RuleTree.tsx` | 在位 | 是 |
+| 投影台账随选中（按节点取数） | `index.tsx` | 在位 | 是 |
+| 页脚计数可点（每个数都是一个入口） | `TreeFoot.tsx` | 在位 | 是 |
 
 **决策清单（维度 2）**
 
@@ -131,6 +137,8 @@
 | 「点击之后不会继续展开了」 | 展开能力只挂在节点圆点的 18px chevron 上，点标签只做选中，不改变树的展开态 | 已修：点标签即选中并展开/折叠；选中时自动展开祖先链 | 维度 2：「点标签本身即展开/折叠」「选中时自动展开祖先链」由缺口转为在位，chevron 折叠保留 |
 | 「点击到节点看到的内容，没有任何价值」 | skill 包面板只有 3 个计数属性，bot 面板只有 2 个属性 + 一个「进入」链接 | 已修：包面板直出包内 skill 清单 + 挂载它的 bot；bot 面板直出描述/状态/模型/归属/共享 + 适用规则 + 挂载的包 | 维度 1：裁定能力已接 1/8，裁定字段已展示 6/8 |
 | 「列表切换树形，显示不正常」 | 树形按 depth 分列排布，根在左、叶子被推到远端，呈斜坡而非树；列表按 depth×14px 缩进，两种形态口径不一致 | 已修：树形改层级缩进（每层 18px），与列表同口径 | 维度 2：「树按层级缩进而非按 depth 分列」由缺口转为在位 |
+| 「那个进入按钮看着很违和，也不符合语境」 | 跳转被做成面板头的**实心主按钮**「进 入」——头属于节点本身，跳转不是节点的属性；且全站两种形态（办公区页是按钮、工作区页是链接） | 已修：跳转降级为正文里的普通链接「打开这个 bot 的主页」，全站形态统一；antd 两字按钮的空格在 provider 一次性关掉（不再出现「进 入」「更 多」） | 维度 2：「bot 跳转（正文里的普通链接）」在位；门禁 no-jump-primary-action / no-two-char-button-space |
+| 「其他的主要是便利度上看着不符合平时的工作习惯」 | 搜索命中看不见、计数与可见内容矛盾、选中看不见自己点了哪、台账与当前节点无关、两页「适用规则」口径不同、工作区级规则显示 0 条 | 已修：搜索=过滤+定位（计数与高亮同源）、命中祖先自动展开、选中滚进视野、台账随选中、页脚计数可点；「适用规则」由 officeTree.ts 一处判定，工作区规则按路径包含关系归属 | 维度 2：六项交互面在位；门禁新增 6 条断言（17 → 23 条） |
 
 ## §8 决策清单（执行状态）
 
@@ -142,12 +150,13 @@
 | P0 | 树形改层级缩进布局，与列表同口径 | `RuleTree.tsx` | 已修 |
 | P1 | 上述四条各落一条断言进 `tools/check_office_ui.py`（12 → 16 条） | 门禁 | 已落 |
 | P2 | 包内 skill 的文件树 / 写操作 / 导出 | — | 明确不做，不挂 P0 |
+| P1 | v9：跳转型动作不进标题行 / 搜索即定位 / 选中即可见 / 面板随选中 / 「适用规则」单一 owner | RuleTree.tsx / TreePane.tsx / officeTree.ts / index.tsx / App.tsx | 已修 |
 
 ## §9 脚本与报告登记
 
 - 审计脚本（唯一版本）：`tools/audit_office_topology.py`
 - 报告：`docs/office-topology-audit.md`
-- 门禁：`tools/check_office_ui.py`（17 条断言，`--selftest` 证明每条都能红）
+- 门禁：`tools/check_office_ui.py`（23 条断言，`--selftest` 证明每条都能红）
 
 ## §10 修复前后对比
 
@@ -155,7 +164,7 @@
 |---|---|---|
 | 裁定能力已接 | 0/8 | 1/8 |
 | 裁定字段已展示 | 1/8 | 6/8 |
-| 交互面在位 | 23/29 | 29/29 |
+| 交互面在位 | 23/29 | 35/35 |
 | 交互面缺口 | 6 | 0 |
 | 办公区相关 API 零引用 | 49 | 48 |
 | bot 字段零展示 | 49 | 44 |

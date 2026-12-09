@@ -23,7 +23,7 @@ import RuleTree, {
   type TreeNode,
   type TreeView,
 } from "./RuleTree";
-import { countMatches } from "./officeTree";
+import { matchTree } from "./officeTree";
 import styles from "../index.module.less";
 
 interface TreePaneProps {
@@ -54,9 +54,18 @@ export default function TreePane({
     seq: 0,
   });
 
-  const { matched, total } = useMemo(
-    () => countMatches(nodes, query),
-    [nodes, query],
+  /**
+   * The search is one computation: the tree that is drawn, the counter
+   * above it and the branch that has to open all read this result. The
+   * reader can check the counter against the tree in front of him.
+   */
+  const keep = useMemo(
+    () => (selectedId ? new Set([selectedId]) : undefined),
+    [selectedId],
+  );
+  const search = useMemo(
+    () => matchTree(nodes, query, keep),
+    [nodes, query, keep],
   );
 
   const sendFold = (action: FoldAll) =>
@@ -118,18 +127,19 @@ export default function TreePane({
         {query ? (
           <span className={styles.treeMatchCount}>
             {t("office.tree.matches", "匹配 {{n}} / {{total}}", {
-              n: matched,
-              total,
+              n: search.matched.size,
+              total: search.visible,
             })}
           </span>
         ) : null}
       </div>
       <div className={styles.treeBody}>
         <RuleTree
-          nodes={nodes}
+          nodes={search.filtered}
           selectedId={selectedId}
           onSelect={onSelect}
-          query={query}
+          hits={search.matched}
+          reveal={search.ancestors}
           view={view}
           foldCommand={fold}
           ariaLabel={t("office.tree.title", "规则树")}
