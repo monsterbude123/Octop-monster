@@ -368,7 +368,9 @@ def install_reply_hook(teams: Any, on_reply: Callable[[Any], None]) -> None:
     teams.on_reply = reply
 
 
-def note_peer_reply(queue: DeliveryQueue, inbox_id: str, status: str, error_text: str | None) -> None:
+def note_peer_reply(
+    queue: DeliveryQueue, inbox_id: str, status: str, error_text: str | None
+) -> None:
     """Record the terminal state of an async delivery.
 
     The harness reports the end of a background job through

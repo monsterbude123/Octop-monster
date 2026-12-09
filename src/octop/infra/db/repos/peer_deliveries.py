@@ -120,7 +120,7 @@ class PeerDeliveryRepo:
         source_agent_id: str,
         target_agent_id: str,
         message: str,
-        user_id: str,
+        user_id: str | int,
         source_thread_id: str | None = None,
         session_key: str | None = None,
         job_id: str | None = None,
