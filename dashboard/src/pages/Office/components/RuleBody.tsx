@@ -6,8 +6,10 @@
  * (contract §8 asks for the full rule text to be readable). The owner is the
  * app-wide `components/Markdown` renderer — it is reused as-is, never forked.
  *
- * The body starts collapsed on the first paragraph and offers "展开全文", so a
- * long rule does not push the rest of the card out of the screen.
+ * The text is open when the node is opened: the reader clicked in order to
+ * read it, so there is no "展开全文" step in between — one click, the whole
+ * text. The toggle stays as a way to fold a long text back to its first
+ * paragraph.
  */
 import { useMemo, useState } from "react";
 import Markdown from "../../../components/Markdown";
@@ -21,14 +23,6 @@ interface RuleBodyProps {
   /** Label of the "collapse" affordance. */
   collapseLabel: string;
   className?: string;
-  /**
-   * Open the whole text on the first render.
-   *
-   * A rule is opened to be read — the reader who clicks a rule wants the
-   * rule, not a summary of it. The toggle stays, so a long text can still
-   * be folded back to its first paragraph.
-   */
-  defaultExpanded?: boolean;
 }
 
 /** First non-empty paragraph of a Markdown source. */
@@ -45,9 +39,9 @@ export default function RuleBody({
   expandLabel,
   collapseLabel,
   className,
-  defaultExpanded = false,
 }: RuleBodyProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  // Open on the first render: the reader came for the whole text.
+  const [expanded, setExpanded] = useState(true);
   const text = content ?? "";
   const lead = useMemo(() => firstParagraph(text), [text]);
   const collapsible = lead.length > 0 && lead.length < text.trim().length;

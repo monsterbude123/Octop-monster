@@ -20,15 +20,20 @@ for. Every assertion is about a defect that really happened:
 14. tree indents by level           — the rows sit under their parent, not in a column
 15. package panel shows its content  — the panel answers "what is in this package"
 16. bot panel shows its attributes   — the panel answers "what is this bot"
-17. no jump as the primary action  — a jump is a link in the body, not the head
-18. the search has one owner       — the tree, the counter and the branch read one result
-19. the applicable rules have one owner — the pages do not decide it themselves
-20. the panel follows the selection — the ledger shows the rows of the node
-21. no space between two characters — antd would print "进 入"
-22. the locale keys are unique      — a repeated key silently loses the first value
-23. the content comes first        — the text of a rule is the body, not the last row
-24. the identifiers are folded     — internal ids and the ledger are a detail
-25. no nested scroll in the content — the body flows in the panel, not in a scroller
+17. the rows do not squeeze        — a long text must not squeeze the name
+18. no jump as the primary action  — a jump is a link in the body, not the head
+19. the search has one owner       — the tree, the counter and the branch read one result
+20. the applicable rules have one owner — the pages do not decide it themselves
+21. the panel follows the selection — the ledger shows the rows of the node
+22. no space between two characters — antd would print "进 入"
+23. the locale keys are unique      — a repeated key silently loses the first value
+24. the content comes first        — the text of a rule is the body, not the last row
+25. the identifiers are folded     — internal ids and the ledger are a detail
+26. no nested scroll in the content — the body flows in the panel, not in a scroller
+27. the content is not clamped     — the text is not cut to two lines
+28. the text is edited in place    — the editor lives in the card and the page hands it over
+29. the sync action is visible     — it must not hide behind 更多, and it must be a button
+30. the body is open by default    — no 展开全文 step before the text
 
 Usage:
     python tools/check_office_ui.py [--root <office dir>] [--json]
@@ -1074,6 +1079,332 @@ def check_no_nested_scroll(root: Path) -> list[Violation]:
     return out
 
 
+def _brace_block(text: str, open_index: int) -> str | None:
+    """The {...} block that starts at open_index — skips string literals."""
+    depth = 0
+    quote = ""
+    index = open_index
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+        elif char in "\"'`":
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_index : index + 1]
+        index += 1
+    return None
+
+
+def _jsx_prop_block(text: str, name: str) -> str | None:
+    """The {...} of a JSX prop — brace counting that skips string literals."""
+    marker = name + "={"
+    start = text.find(marker)
+    if start < 0:
+        return None
+    return _brace_block(text, start + len(marker) - 1)
+
+
+def _jsx_elements(text: str, tag: str) -> list[tuple[int, int]]:
+    """The spans of the <tag ... /> elements — the elements, not the prose."""
+    spans: list[tuple[int, int]] = []
+    for match in re.finditer(r"<" + re.escape(tag) + r"(?=[\s/>])", text):
+        index = match.end()
+        depth = 0
+        quote = ""
+        while index < len(text):
+            char = text[index]
+            if quote:
+                if char == "\\":
+                    index += 2
+                    continue
+                if char == quote:
+                    quote = ""
+            elif char in "\"'`":
+                quote = char
+            elif char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+            elif char == "/" and depth == 0 and text[index + 1 : index + 2] == ">":
+                spans.append((match.start(), index + 2))
+                break
+            index += 1
+    return spans
+
+def check_edit_in_place(root: Path) -> list[Violation]:
+    """
+    规则正文必须就地编辑，不能再走弹窗。
+
+    真实缺陷：编辑正文原来开的是 antd Modal —— 读者要在一层浮层里改字，
+    浮层里的文字和卡片上读到的正文不是同一块，保存/取消的语义容易被误读，
+    改完还要滚回去确认自己改了什么。现在编辑区就在卡片正文的位置
+    （保存为草稿 / 保存并同步到所有 bot / 取消），所以页面里不允许再出现
+    「编辑规范正文」这个弹窗标题；编辑区必须由卡片自己提供。
+    真实缺陷（接线）：页面把 editor 这一整块删掉了 —— 卡片里还留着
+    Input.TextArea 和 editor?: prop，但页面不再把编辑区传下去，编辑区
+    永远不出现，而门禁和单测全绿。所以接线本身也要查。
+    """
+    out: list[Violation] = []
+    page = root / "index.tsx"
+    if not page.exists():
+        return [
+            Violation(
+                "edit-in-place",
+                "index.tsx",
+                0,
+                "the office page is missing",
+            )
+        ]
+    text = page.read_text(encoding="utf-8", errors="replace")
+    for index, line in enumerate(text.splitlines(), start=1):
+        if re.search(r"title=\{[^}]*office\.rule\.editTitle", line):
+            out.append(
+                Violation(
+                    "edit-in-place",
+                    "index.tsx",
+                    index,
+                    "the rule text is edited in a modal again — the editor "
+                    "lives in the card",
+                )
+            )
+            break
+    card = root / "components" / "RuleCard.tsx"
+    if not card.exists():
+        out.append(
+            Violation(
+                "edit-in-place",
+                "components/RuleCard.tsx",
+                0,
+                "the rule card is missing",
+            )
+        )
+        return out
+    card_text = card.read_text(encoding="utf-8", errors="replace")
+    if "<Input.TextArea" not in card_text:
+        out.append(
+            Violation(
+                "edit-in-place",
+                "components/RuleCard.tsx",
+                0,
+                "the card has no editor field — the edit area must be in "
+                "the card",
+            )
+        )
+    if not re.search(r"\beditor\??\s*:", card_text):
+        out.append(
+            Violation(
+                "edit-in-place",
+                "components/RuleCard.tsx",
+                0,
+                "the card takes no editor prop — the edit area must be in "
+                "the card",
+            )
+        )
+    # the card may declare an editor and the page may not pass one — the
+    # edit area then never appears and every other assertion stays green
+    wired = False
+    for start, end in _jsx_elements(text, "RuleCard"):
+        value = _jsx_prop_block(text[start:end], "editor")
+        if value is None:
+            continue
+        handed = value.strip().strip("{}").strip()
+        if handed and handed not in {"undefined", "null"}:
+            wired = True
+            break
+    if not wired:
+        out.append(
+            Violation(
+                "edit-in-place",
+                "index.tsx",
+                0,
+                "the page does not hand the editor to the rule card — the "
+                "edit area never reaches the reader",
+            )
+        )
+    return out
+
+
+def check_sync_action_visible(root: Path) -> list[Violation]:
+    """
+    「同步给所有 bot」必须直接看得见，不能藏进「更多」下拉。
+
+    真实缺陷：这个动作是读者改完正文想做的事，却被塞进了「更多」的下拉里
+    —— 一级动作藏在二级菜单后面，等于没有。同步动作现在挂在卡片头部的
+    次级按钮上，下方还有一行同步范围的说明；而审批/投影这个动作本身只有
+    一个 owner（components/approval.ts）。
+    真实缺陷（渲染）：ActionMenu 收下 secondary 却不渲染它 —— 页面写了
+    这段 JSX，按钮却不在屏幕上，读者看不见这个动作。
+    """
+    out: list[Violation] = []
+    page = root / "index.tsx"
+    if not page.exists():
+        return [
+            Violation(
+                "sync-action-visible",
+                "index.tsx",
+                0,
+                "the office page is missing",
+            )
+        ]
+    text = page.read_text(encoding="utf-8", errors="replace")
+    secondary = _jsx_prop_block(text, "secondary")
+    if secondary is None or "office.rule.syncAll" not in secondary:
+        out.append(
+            Violation(
+                "sync-action-visible",
+                "index.tsx",
+                0,
+                "the sync action is not on a visible secondary button",
+            )
+        )
+    more = _jsx_prop_block(text, "more")
+    if more is not None and re.search(
+        r"office\.rule\.syncAll|syncRuleToAllBots", more
+    ):
+        out.append(
+            Violation(
+                "sync-action-visible",
+                "index.tsx",
+                0,
+                "the sync action hides in the 更多 dropdown — it has to be "
+                "directly visible",
+            )
+        )
+    # a prop that is never rendered is not an action — the page may hand a
+    # secondary button to the menu and the menu may quietly drop it
+    shell = root / "components" / "PanelShell.tsx"
+    if not shell.exists():
+        out.append(
+            Violation(
+                "sync-action-visible",
+                "components/PanelShell.tsx",
+                0,
+                "the action menu owner is missing",
+            )
+        )
+        return out
+    shell_text = shell.read_text(encoding="utf-8", errors="replace")
+    rendered = False
+    for match in re.finditer(r"\{secondary\b", shell_text):
+        block = _brace_block(shell_text, match.start())
+        if block and re.search(r"<\s*[A-Za-z][\w.]*[\s/>]", block):
+            rendered = True
+            break
+    if not rendered:
+        out.append(
+            Violation(
+                "sync-action-visible",
+                "components/PanelShell.tsx",
+                0,
+                "the secondary action is declared but never rendered — a "
+                "prop is not a button",
+            )
+        )
+    owner = root / "components" / "approval.ts"
+    if not owner.exists():
+        out.append(
+            Violation(
+                "sync-action-visible",
+                "components/approval.ts",
+                0,
+                "the owner of the sync action is missing",
+            )
+        )
+        return out
+    owner_text = owner.read_text(encoding="utf-8", errors="replace")
+    if "syncRuleToAllBots" not in owner_text:
+        out.append(
+            Violation(
+                "sync-action-visible",
+                "components/approval.ts",
+                0,
+                "the sync action has no single owner — it belongs to "
+                "components/approval.ts",
+            )
+        )
+    return out
+
+
+def check_body_open_by_default(root: Path) -> list[Violation]:
+    """
+    正文默认就是全文，不要有「展开全文」这一步。
+
+    真实缺陷：正文一开始折叠成首段摘要，读者点开一条规则还要再点一次
+    「展开全文」才看得到内容，等于把「这条规则写了什么」推迟了一步。
+    现在正文默认展开，而且没有自己的高度上限 —— 它在面板的滚动里流，
+    不另起一个内层滚动条。
+    """
+    out: list[Violation] = []
+    body = root / "components" / "RuleBody.tsx"
+    if not body.exists():
+        return [
+            Violation(
+                "body-open-by-default",
+                "components/RuleBody.tsx",
+                0,
+                "the rule body is missing",
+            )
+        ]
+    text = body.read_text(encoding="utf-8", errors="replace")
+    if "defaultExpanded" in text:
+        out.append(
+            Violation(
+                "body-open-by-default",
+                "components/RuleBody.tsx",
+                0,
+                "the body takes a defaultExpanded prop — the text must be "
+                "open by default",
+            )
+        )
+    if "useState(true)" not in text:
+        out.append(
+            Violation(
+                "body-open-by-default",
+                "components/RuleBody.tsx",
+                0,
+                "the body does not start expanded — the reader has to "
+                "read the whole text",
+            )
+        )
+    less = root / "index.module.less"
+    if not less.exists():
+        out.append(
+            Violation(
+                "body-open-by-default",
+                "index.module.less",
+                0,
+                "the office stylesheet is missing",
+            )
+        )
+        return out
+    less_text = less.read_text(encoding="utf-8", errors="replace")
+    blocks = _css_blocks(less_text, ".ruleBodyInner") + _css_blocks(
+        less_text, ".ruleBodyHero .ruleBodyInner"
+    )
+    for block in blocks:
+        if re.search(r"max-height\s*:\s*(?!\s*none\b)\S", block):
+            out.append(
+                Violation(
+                    "body-open-by-default",
+                    "index.module.less",
+                    0,
+                    "the body has its own height cap — it must flow in the "
+                    "panel scroll",
+                )
+            )
+            break
+    return out
+
+
 CHECKS = (
     ("no-hardcoded-token-fallback", check_no_hardcoded_token_fallback),
     ("no-antd-empty", check_no_antd_empty),
@@ -1102,6 +1433,9 @@ CHECKS = (
     ("identifiers-folded", check_identifiers_folded),
     ("no-nested-scroll", check_no_nested_scroll),
     ("content-not-clamped", check_content_not_clamped),
+    ("edit-in-place", check_edit_in_place),
+    ("sync-action-visible", check_sync_action_visible),
+    ("body-open-by-default", check_body_open_by_default),
 )
 
 
@@ -1261,6 +1595,59 @@ MUTATIONS: tuple[tuple, ...] = (
         "components/RuleCard.tsx",
         "<RuleBody",
         "<OctopCardDesc><RuleBody</OctopCardDesc>",
+    ),
+    (
+        "edit-in-place",
+        "index.tsx",
+        "export const Injected = <Modal title={t(\"office.rule.editTitle\", \"x\")} />;\n",
+    ),
+    (
+        # the page stops handing the editor to the card — the edit area
+        # disappears and every other assertion stays green
+        "edit-in-place",
+        "index.tsx",
+        "            editor={\n"
+        "              editingThisRule\n"
+        "                ? {\n"
+        "                    value: editText,\n"
+        "                    onChange: setEditText,\n"
+        "                    onSave: () => void saveEdit(false),\n"
+        "                    onSaveAndSync: () => void saveEdit(true),\n"
+        "                    onCancel: () => setEditing(null),\n"
+        "                    busy,\n"
+        "                  }\n"
+        "                : undefined\n"
+        "            }",
+        "",
+    ),
+    (
+        "sync-action-visible",
+        "index.tsx",
+        "        more={[\n          ...(canSubmit(selectedRule.status)",
+        "        more={[\n          { key: \"sync\", label: t(\"office.rule.syncAll\", \"x\") },\n          ...(canSubmit(selectedRule.status)",
+    ),
+    (
+        # the menu takes the secondary action and drops it — the button
+        # never reaches the screen
+        "sync-action-visible",
+        "components/PanelShell.tsx",
+        "      {secondary ? (\n"
+        "        <Button\n"
+        "          size=\"small\"\n"
+        "          loading={secondary.loading}\n"
+        "          disabled={secondary.disabled}\n"
+        "          onClick={secondary.onClick}\n"
+        "        >\n"
+        "          {secondary.label}\n"
+        "        </Button>\n"
+        "      ) : null}",
+        "      {secondary ? null : null}",
+    ),
+    (
+        "body-open-by-default",
+        "components/RuleBody.tsx",
+        "useState(true)",
+        "useState(false)",
     ),
 )
 

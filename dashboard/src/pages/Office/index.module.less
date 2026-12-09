@@ -227,6 +227,20 @@
   font-weight: 600;
 }
 
+/*
+ * The bots are the leaves the reader comes for — the entries of the office.
+ * They carry an accent bar and a heavier name, so a bot in a tree of files
+ * is found at a glance instead of being read.
+ */
+.treeLabelBot {
+  box-shadow: inset 2px 0 0 var(--office-accent);
+}
+
+.treeLabelBot .treeLabelName {
+  font-weight: 600;
+  color: var(--office-accent);
+}
+
 .treeLabelName {
   white-space: normal;
   word-break: break-word;
@@ -657,9 +671,11 @@
   overflow: hidden;
 }
 
+/*
+ * 正文不该有自己的滚动条——它有自己的高度上限时，读者滚的是正文，面板不动，
+ * 于是他不知道自己读到哪了（嵌套滚动）。正文在面板的滚动里流。
+ */
 .ruleBodyInner {
-  max-height: 320px;
-  overflow: auto;
   padding: 12px 14px;
 }
 
@@ -834,6 +850,52 @@
   color: var(--office-accent);
 }
 
+// --- 原地编辑（正文直接变成可编辑区） -------------------------------------------
+
+.ruleEditor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 16px 20px 0;
+}
+
+.ruleEditorTextarea {
+  width: 100%;
+  font-family: var(--fn-font-mono);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.ruleEditorActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ruleEditorHint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
+}
+
+/*
+ * 头部动作组：主按钮 + 旁边的「同步到所有 bot」，下面一行是同步范围。
+ * 落点范围要看得见——同步是不可逆的一步，读者得先知道它落在哪里。
+ */
+.ruleActionGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.ruleSyncScope {
+  font-size: 11px;
+  color: var(--fn-text-tertiary);
+  white-space: nowrap;
+}
+
 // --- 规则卡 -----------------------------------------------------------------
 
 .ruleCard {
@@ -931,12 +993,6 @@
   flex-direction: column;
   gap: 2px;
   word-break: break-word;
-}
-
-.modalHint {
-  margin: 0 0 10px;
-  font-size: 12px;
-  color: var(--fn-text-tertiary);
 }
 
 .modalGrid {

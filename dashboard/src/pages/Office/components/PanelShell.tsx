@@ -39,6 +39,19 @@ interface PrimaryAction {
 }
 
 /**
+ * The action next to the primary one.
+ *
+ * Some actions must not hide behind 更多: "同步到所有 bot" is the action the
+ * reader came for, and a dropdown is one click too deep for it.
+ */
+interface SecondaryAction {
+  label: string;
+  onClick: () => void;
+  loading?: boolean;
+  disabled?: boolean;
+}
+
+/**
  * The actions of a node: one primary action, everything else behind 更多.
  *
  * The owner is here because two shapes need it — the panel shell and the
@@ -46,9 +59,11 @@ interface PrimaryAction {
  */
 export function ActionMenu({
   primary,
+  secondary,
   more,
 }: {
   primary?: PrimaryAction;
+  secondary?: SecondaryAction;
   more?: PanelAction[];
 }) {
   const { t } = useTranslation();
@@ -58,7 +73,7 @@ export function ActionMenu({
     danger: action.danger,
     onClick: action.onSelect,
   }));
-  if (!primary && items.length === 0) return null;
+  if (!primary && !secondary && items.length === 0) return null;
 
   return (
     <div className={styles.panelShellActions}>
@@ -71,6 +86,16 @@ export function ActionMenu({
           onClick={primary.onClick}
         >
           {primary.label}
+        </Button>
+      ) : null}
+      {secondary ? (
+        <Button
+          size="small"
+          loading={secondary.loading}
+          disabled={secondary.disabled}
+          onClick={secondary.onClick}
+        >
+          {secondary.label}
         </Button>
       ) : null}
       {items.length ? (

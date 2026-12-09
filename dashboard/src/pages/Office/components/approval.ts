@@ -18,7 +18,18 @@ import type {
   OfficeRuleStatus,
 } from "../../../api/types/officeRules";
 
-type Translate = (key: string, fallback: string) => string;
+/**
+ * The words of the office pages.
+ *
+ * The third argument is the interpolation data of a counted message
+ * ("同步到 {{n}} 个 bot") — the count is part of the sentence, not a
+ * number glued onto it.
+ */
+type Translate = (
+  key: string,
+  fallback: string,
+  options?: Record<string, unknown>,
+) => string;
 
 /**
  * Report what the approval did — the projection may have failed or hit a
@@ -106,4 +117,78 @@ export async function rejectRule(
 ): Promise<void> {
   await officeRulesApi.reject(rule.rule_id, reason);
   message.success(t("office.pending.rejectOk", "已驳回"));
+}
+
+/**
+ * Can this rule be pushed to every bot?
+ *
+ * The backend only accepts a **pending** or an **approved** rule for the
+ * approve call (src/octop/infra/agents/office/rules.py), and a rule that is
+ * already **projected** or **rejected** may not be approved again. A draft
+ * can be synced: it is submitted first.
+ *
+ * The states come from this owner, so the pages do not decide them.
+ */
+export function canSyncToAll(status: OfficeRuleStatus): boolean {
+  return status === "draft" || status === "pending" || status === "approved";
+}
+
+/**
+ * Push a rule to every bot — the one action behind the 「同步到所有 bot」
+ * button.
+ *
+ * The report says what the projection really did: the number of bots that
+ * got the text and the number of targets that took it. A target that failed
+ * or was edited by hand is **not** counted as a success.
+ */
+export async function syncRuleToAllBots(
+  rule: OfficeRuleSpec,
+  t: Translate,
+): Promise<void> {
+  if (!canSyncToAll(rule.status)) {
+    message.warning(
+      t(
+        "office.rule.syncNotAllowed",
+        "该状态的规则不能同步到所有 bot",
+      ),
+    );
+    return;
+  }
+  // a draft has to go through the review queue before it may be projected
+  if (rule.status === "draft") {
+    await officeRulesApi.submit(rule.rule_id);
+  }
+  const result = await officeRulesApi.approve(rule.rule_id);
+  reportSync(result, t);
+}
+
+/**
+ * What the sync did — the counts the reader asked for.
+ *
+ * The bots are the workspace landings (target_kind "agent_workspace"); the
+ * globals are the runner wide files. A failed or conflicted target is
+ * reported as what it is: not a bot that got the rule.
+ */
+function reportSync(result: OfficeApproveResult, t: Translate): void {
+  const applied = result.projections.filter((p) => p.state === "applied");
+  const bots = applied.filter((p) => p.target_kind === "agent_workspace").length;
+  const total = result.projections.length;
+  const counts = { n: bots, ok: applied.length, total };
+  if (applied.length < total) {
+    message.warning(
+      t(
+        "office.rule.syncPartial",
+        "同步到 {{n}} 个 bot，但只有 {{ok}}/{{total}} 个落点生效",
+        counts,
+      ),
+    );
+    return;
+  }
+  message.success(
+    t(
+      "office.rule.syncResult",
+      "同步到 {{n}} 个 bot，{{ok}}/{{total}} 个落点生效",
+      counts,
+    ),
+  );
 }

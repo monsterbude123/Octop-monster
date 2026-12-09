@@ -683,6 +683,7 @@ export default function RuleTree({
                   className={cx(
                     styles.treeListLabel,
                     isHit && styles.treeLabelHit,
+                    item.node.kind === "bot" && styles.treeLabelBot,
                   )}
                   onClick={() => onSelect(item.node.id)}
                   title={item.node.meta ?? item.node.name}
@@ -754,6 +755,7 @@ export default function RuleTree({
                       expandable.has(item.node.id) && styles.treeLabelParent,
                       item.node.id === selectedId && styles.treeLabelSelected,
                       isHit && styles.treeLabelHit,
+                      item.node.kind === "bot" && styles.treeLabelBot,
                     )}
                     style={{
                       left: `${point.x + LABEL_OFFSET}px`,

@@ -20,6 +20,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Button, Input } from "antd";
 import {
   OctopCard,
   OctopCardHeader,
@@ -44,12 +45,32 @@ interface RuleCardProps {
   rule: OfficeRuleSpec;
   projections: OfficeRuleProjection[];
   actions?: ReactNode;
+  /**
+   * The in-place editor of the rule text.
+   *
+   * The editor is **in the card**, not in a dialog: the reader edits the text
+   * where he reads it, and the save that syncs it to every bot is one click
+   * next to the text he just wrote.
+   */
+  editor?: {
+    /** The text being edited. */
+    value: string;
+    onChange: (value: string) => void;
+    /** Save the text as a draft (version +1, back to draft). */
+    onSave: () => void;
+    /** Save the text and push it to every bot. */
+    onSaveAndSync?: () => void;
+    /** Leave the editor without saving. */
+    onCancel: () => void;
+    busy?: boolean;
+  };
 }
 
 export default function RuleCard({
   rule,
   projections,
   actions,
+  editor,
 }: RuleCardProps) {
   const { t } = useTranslation();
   const status = effectiveStatus(rule, projections);
@@ -77,13 +98,54 @@ export default function RuleCard({
       {/* the content itself — the reason the reader opened this node.
           It is NOT in OctopCardDesc: that slot is a fixed 44px, two-line
           clamp, so the rule text would be cut to two lines. */}
-      <RuleBody
-        content={rule.content}
-        defaultExpanded
-        className={styles.ruleBodyHero}
-        expandLabel={t("office.rule.expandBody", "展开全文")}
-        collapseLabel={t("office.rule.collapseBody", "收起正文")}
-      />
+      {editor ? (
+        /* the editor takes the place of the text — the rule is edited where
+           it is read, not in a dialog on top of the page. */
+        <div className={styles.ruleEditor}>
+          <Input.TextArea
+            className={styles.ruleEditorTextarea}
+            rows={12}
+            value={editor.value}
+            onChange={(event) => editor.onChange(event.target.value)}
+            aria-label={t("office.rule.editTitle", "编辑规范正文")}
+          />
+          <div className={styles.ruleEditorActions}>
+            <Button
+              type="primary"
+              size="small"
+              loading={editor.busy}
+              onClick={editor.onSave}
+            >
+              {t("office.rule.saveDraft", "保存为草稿")}
+            </Button>
+            {editor.onSaveAndSync ? (
+              <Button
+                size="small"
+                loading={editor.busy}
+                onClick={editor.onSaveAndSync}
+              >
+                {t("office.rule.saveAndSync", "保存并同步到所有 bot")}
+              </Button>
+            ) : null}
+            <Button size="small" onClick={editor.onCancel}>
+              {t("common.cancel", "取消")}
+            </Button>
+          </div>
+          <p className={styles.ruleEditorHint}>
+            {t(
+              "office.rule.editHint",
+              "改正文 = 版本 +1 并回到「草稿」，要走提交待审才生效。",
+            )}
+          </p>
+        </div>
+      ) : (
+        <RuleBody
+          content={rule.content}
+          className={styles.ruleBodyHero}
+          expandLabel={t("office.rule.expandBody", "展开全文")}
+          collapseLabel={t("office.rule.collapseBody", "收起正文")}
+        />
+      )}
 
       {/* internal identifiers and the projection ledger — folded away */}
       <div className={styles.ruleMeta}>

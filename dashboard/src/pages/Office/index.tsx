@@ -41,7 +41,7 @@ import type {
 } from "../../api/types/skillPackage";
 import { useAgent } from "../../context/AgentContext";
 import ApprovalPanel from "./components/ApprovalPanel";
-import { canSubmit } from "./components/approval";
+import { canSubmit, canSyncToAll, syncRuleToAllBots } from "./components/approval";
 import PendingPanel from "./components/PendingPanel";
 import RuleCard from "./components/RuleCard";
 import TreePane from "./components/TreePane";
@@ -69,6 +69,13 @@ import styles from "./index.module.less";
 
 type OfficeTab = "overview" | "pending";
 type PanelTab = "content" | "approval" | "ledger";
+
+/**
+ * The runner wide files an office rule lands on: the mcode AGENTS.md of the
+ * host and the codex AGENTS.md of the container (see the backend
+ * build_targets — the mcode target exists even when the host is unreachable).
+ */
+const OFFICE_GLOBAL_TARGETS = 2;
 
 const SCOPE_OPTIONS: { value: OfficeRuleScope; label: string }[] = [
   { value: "office", label: "办公区级" },
@@ -245,19 +252,41 @@ export default function OfficePage() {
     [load, run],
   );
 
+  /**
+   * Save the text — as a draft (version +1, back to draft) or straight to
+   * every bot.
+   *
+   * The save is one call (PUT): the rule goes back to draft, and the sync
+   * then walks it through submit → approve → projected. The reader asked for
+   * "edit and push it to the bots", so the two are one action.
+   */
   const saveEdit = useCallback(
-    () =>
+    (sync: boolean) =>
       run(async () => {
         if (!editing) return;
-        await officeRulesApi.update(editing.rule_id, {
+        const saved = await officeRulesApi.update(editing.rule_id, {
           title: editing.title,
           content: editText,
         });
-        message.success(tRef.current("office.rule.savedDraft", "已保存为草稿"));
+        if (sync) {
+          await syncRuleToAllBots(saved, tRef.current);
+        } else {
+          message.success(tRef.current("office.rule.savedDraft", "已保存为草稿"));
+        }
         setEditing(null);
         await load();
       }),
     [editText, editing, load, run],
+  );
+
+  /** Push the rule to every bot without touching its text. */
+  const syncRule = useCallback(
+    (rule: OfficeRuleSpec) =>
+      run(async () => {
+        await syncRuleToAllBots(rule, tRef.current);
+        await load();
+      }),
+    [load, run],
   );
 
   const createRule = useCallback(
@@ -280,38 +309,125 @@ export default function OfficePage() {
   );
 
   /**
+   * Where a sync of this rule lands — the reader can check the range before
+   * he presses the button.
+   *
+   * The projection ledger is the truth: a bot is an "agent_workspace"
+   * landing, a global is a "runner_global" landing, a project is a
+   * "project_agents_md" landing. A rule that was never projected has no
+   * ledger yet, so the scope says what it would land on — and the two
+   * scopes the backend does not project say so instead of promising a
+   * number that never arrives.
+   */
+  const syncScopeText = useMemo(() => {
+    if (!selectedRule) return null;
+    const rows = projectionsByRule.get(selectedRule.rule_id) ?? [];
+    const bots = rows.filter((row) => row.target_kind === "agent_workspace")
+      .length;
+    const globals = rows.filter((row) => row.target_kind === "runner_global")
+      .length;
+    const projects = rows.filter(
+      (row) => row.target_kind === "project_agents_md",
+    ).length;
+    if (rows.length > 0) {
+      if (projects > 0 && bots + globals === 0) {
+        return t("office.rule.syncScopeProjects", "同步范围：{{p}} 个项目落点", {
+          p: projects,
+        });
+      }
+      if (projects > 0) {
+        return t(
+          "office.rule.syncScopeMixed",
+          "同步范围：{{b}} 个 bot · {{g}} 个全局 · {{p}} 个项目落点",
+          { b: bots, g: globals, p: projects },
+        );
+      }
+      return t("office.rule.syncScopeBots", "同步范围：{{b}} 个 bot · {{g}} 个全局", {
+        b: bots,
+        g: globals,
+      });
+    }
+    if (selectedRule.scope === "office") {
+      return t(
+        "office.rule.syncScopeNotProjectedOffice",
+        "同步范围：尚未投影 · 目标：{{g}} 个全局 + {{n}} 个 bot 的工作区 AGENTS.md",
+        { g: OFFICE_GLOBAL_TARGETS, n: agents.length },
+      );
+    }
+    if (selectedRule.scope === "workspace") {
+      return t(
+        "office.rule.syncScopeNotProjectedWorkspace",
+        "同步范围：尚未投影 · 目标：该工作区下的项目 AGENTS.md",
+      );
+    }
+    return t(
+      "office.rule.syncScopeNotProjectedScope",
+      "同步范围：该层级不投影，规则就地读取",
+    );
+  }, [agents.length, projectionsByRule, selectedRule, t]);
+
+  /** The rule the reader is editing — the one the panel shows. */
+  const editingThisRule =
+    !!editing && !!selectedRule && editing.rule_id === selectedRule.rule_id;
+
+  /**
    * The actions of the selected rule.
    *
    * One primary action, the rest behind 更多 — and the review itself is not
    * here: approving lives in the approval tab, so the reader never sees a
    * green button before he knows what he is approving.
+   *
+   * 「同步到所有 bot」 is the exception: it is the action the reader came
+   * for, so it sits next to the primary button instead of hiding in a
+   * dropdown. The scope line below it says where the sync would land.
    */
   const ruleActions = selectedRule ? (
-    <ActionMenu
-      primary={{
-        label: t("office.rule.edit", "编辑内容"),
-        onClick: () => {
-          setEditing(selectedRule);
-          setEditText(selectedRule.content);
-        },
-      }}
-      more={[
-        ...(canSubmit(selectedRule.status)
-          ? [
-              {
-                key: "submit",
-                label: t("office.rule.submit", "提交待审"),
-                onSelect: () => void submitRule(selectedRule),
-              },
-            ]
-          : []),
-        {
-          key: "reconcile",
-          label: t("office.rule.reconcile", "对账落点"),
-          onSelect: () => void reconcileRule(selectedRule),
-        },
-      ]}
-    />
+    <div className={styles.ruleActionGroup}>
+      <ActionMenu
+        primary={{
+          label: editingThisRule
+            ? t("office.rule.cancelEdit", "取消编辑")
+            : t("office.rule.edit", "编辑内容"),
+          onClick: () => {
+            if (editingThisRule) {
+              setEditing(null);
+              return;
+            }
+            setEditing(selectedRule);
+            setEditText(selectedRule.content);
+          },
+        }}
+        secondary={
+          canSyncToAll(selectedRule.status)
+            ? {
+                label: t("office.rule.syncAll", "同步到所有 bot"),
+                onClick: () => void syncRule(selectedRule),
+                loading: busy,
+                // while the reader edits, the text is not saved yet — the
+                // editor's 「保存并同步到所有 bot」 is the way out
+                disabled: editingThisRule,
+              }
+            : undefined
+        }
+        more={[
+          ...(canSubmit(selectedRule.status)
+            ? [
+                {
+                  key: "submit",
+                  label: t("office.rule.submit", "提交待审"),
+                  onSelect: () => void submitRule(selectedRule),
+                },
+              ]
+            : []),
+          {
+            key: "reconcile",
+            label: t("office.rule.reconcile", "对账落点"),
+            onSelect: () => void reconcileRule(selectedRule),
+          },
+        ]}
+      />
+      <span className={styles.ruleSyncScope}>{syncScopeText}</span>
+    </div>
   ) : null;
 
   /**
@@ -575,6 +691,18 @@ export default function OfficePage() {
             rule={selectedRule}
             projections={projectionsByRule.get(selectedRule.rule_id) ?? []}
             actions={ruleActions}
+            editor={
+              editingThisRule
+                ? {
+                    value: editText,
+                    onChange: setEditText,
+                    onSave: () => void saveEdit(false),
+                    onSaveAndSync: () => void saveEdit(true),
+                    onCancel: () => setEditing(null),
+                    busy,
+                  }
+                : undefined
+            }
           />
         </div>
       );
@@ -1059,29 +1187,6 @@ export default function OfficePage() {
       ) : (
         <PendingPanel agents={agents} onReviewed={() => void load()} />
       )}
-
-      <Modal
-        title={t("office.rule.editTitle", "编辑规范正文")}
-        open={!!editing}
-        okText={t("office.rule.saveDraft", "保存为草稿")}
-        cancelText={t("common.cancel", "取消")}
-        confirmLoading={busy}
-        onCancel={() => setEditing(null)}
-        onOk={() => void saveEdit()}
-      >
-        <p className={styles.modalHint}>
-          {t(
-            "office.rule.editHint",
-            "改正文 = 版本 +1 并回到「草稿」，要走提交待审才生效。",
-          )}
-        </p>
-        <Input.TextArea
-          rows={12}
-          value={editText}
-          onChange={(event) => setEditText(event.target.value)}
-          aria-label={t("office.rule.editTitle", "编辑规范正文")}
-        />
-      </Modal>
 
       <Modal
         title={t("office.rule.createTitle", "新建规范（草稿）")}

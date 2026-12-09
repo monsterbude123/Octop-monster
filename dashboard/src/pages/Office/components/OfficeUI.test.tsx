@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
@@ -10,8 +10,8 @@ import RuleBody from "./RuleBody";
 import ProjectionTable from "./ProjectionTable";
 import RuleTree, { type TreeNode } from "./RuleTree";
 import StatusChip from "./StatusChip";
-import { PanelList } from "./PanelShell";
-import { approveLabel } from "./approval";
+import { ActionMenu, PanelList } from "./PanelShell";
+import { approveLabel, canSyncToAll, syncRuleToAllBots } from "./approval";
 import {
   applicableRulesForAgent,
   matchTree,
@@ -21,6 +21,35 @@ import {
   workspaceRulesUnder,
 } from "./officeTree";
 import type { OctopAgent } from "../../../context/AgentContext";
+import { officeRulesApi } from "../../../api/modules/officeRules";
+import { message } from "@/utils/antdMessage";
+
+// the api and the reporting are the only two owners of the sync — they are
+// mocked so the test can say what the reader was told
+vi.mock("../../../api/modules/officeRules", () => ({
+  officeRulesApi: {
+    submit: vi.fn(),
+    approve: vi.fn(),
+    reject: vi.fn(),
+  },
+}));
+
+vi.mock("@/utils/antdMessage", () => ({
+  message: {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+  },
+}));
+
+const mocked = vi.mocked(officeRulesApi);
+
+/** The words of the office pages — with the counters filled in. */
+const t = (_key: string, fallback: string, options?: Record<string, unknown>) =>
+  fallback.replace(/\{\{(\w+)\}\}/g, (match, name) =>
+    options && name in options ? String(options[name]) : match,
+  );
+
 
 const rule: OfficeRuleSpec = {
   rule_id: "rule-1",
@@ -156,7 +185,7 @@ describe("office status marker", () => {
 });
 
 describe("office rule body", () => {
-  it("collapses to the first paragraph and expands to the full text", async () => {
+  it("shows the whole text right away and folds it back on demand", async () => {
     const user = userEvent.setup();
     render(
       <RuleBody
@@ -165,6 +194,12 @@ describe("office rule body", () => {
         collapseLabel="收起正文"
       />,
     );
+    // the reader clicked in order to read it — no "展开全文" step in between
+    expect(screen.getByText("先说结论。")).toBeInTheDocument();
+    expect(screen.getByText(/第二段说明了为什么这样做/)).toBeInTheDocument();
+
+    // the fold stays: a long text can be collapsed back to its first paragraph
+    await user.click(screen.getByRole("button", { name: "收起正文" }));
     expect(screen.getByText("先说结论。")).toBeInTheDocument();
     expect(
       screen.queryByText(/第二段说明了为什么这样做/),
@@ -184,6 +219,7 @@ describe("office rule body", () => {
     );
     expect(screen.getByText("只有一段。")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "展开全文" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "收起正文" })).toBeNull();
   });
 });
 
@@ -522,5 +558,184 @@ describe("office approval scope", () => {
     expect(ruleIdsUnder(tree[0].children![0])).toEqual(["1", "2"]);
     expect(ruleIdsUnder(tree[0].children![1])).toEqual([]);
     expect(ruleIdsUnder(null)).toEqual([]);
+  });
+});
+describe("office rule card — the text is edited in place", () => {
+  it("puts the editor where the text is read — a textarea, three actions, no dialog", async () => {
+    const onSave = vi.fn();
+    const onSaveAndSync = vi.fn();
+    const onCancel = vi.fn();
+    const { container } = render(
+      <RuleCard
+        rule={rule}
+        projections={[]}
+        editor={{
+          value: "改过的正文",
+          onChange: () => {},
+          onSave,
+          onSaveAndSync,
+          onCancel,
+        }}
+      />,
+    );
+
+    const textarea = container.querySelector("textarea");
+    expect(textarea).not.toBeNull();
+    expect((textarea as HTMLTextAreaElement).value).toBe("改过的正文");
+
+    // the three actions of the editor sit in the body of the card
+    const labels = screen
+      .getAllByRole("button")
+      .map((button) => (button.textContent ?? "").replace(/\s+/g, ""));
+    expect(labels).toContain("保存为草稿");
+    expect(labels).toContain("保存并同步到所有bot");
+    expect(labels).toContain("取消");
+
+    // the text is edited where it is read — no dialog on top of the page
+    expect(document.querySelector(".ant-modal")).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "保存为草稿" }));
+    expect(onSave).toHaveBeenCalled();
+  });
+
+  it("shows the text instead of an editor when no editor is handed over", () => {
+    const { container } = render(<RuleCard rule={rule} projections={[]} />);
+    // no editor — the reader gets the text, not an empty text area
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(screen.getByText("先说结论。")).toBeInTheDocument();
+  });
+});
+
+describe("office action menu — the secondary action is a button", () => {
+  it("shows the secondary action next to the primary one", async () => {
+    const onSecondary = vi.fn();
+    render(
+      <ActionMenu
+        primary={{ label: "编辑内容", onClick: () => {} }}
+        secondary={{ label: "同步到所有 bot", onClick: onSecondary }}
+      />,
+    );
+
+    const secondary = screen.getByRole("button", { name: "同步到所有 bot" });
+    expect(secondary).toBeInTheDocument();
+    await userEvent.click(secondary);
+    expect(onSecondary).toHaveBeenCalled();
+  });
+
+  it("shows no secondary action when there is none", () => {
+    render(<ActionMenu primary={{ label: "编辑内容", onClick: () => {} }} />);
+    expect(screen.queryByRole("button", { name: "同步到所有 bot" })).toBeNull();
+    expect(screen.getAllByRole("button").length).toBe(1);
+  });
+});
+
+describe("office sync — the report says what happened", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lets a draft, a pending and an approved rule be synced", () => {
+    expect(canSyncToAll("draft")).toBe(true);
+    expect(canSyncToAll("pending")).toBe(true);
+    expect(canSyncToAll("approved")).toBe(true);
+    // a projected or a rejected rule must not be pushed again
+    expect(canSyncToAll("projected")).toBe(false);
+    expect(canSyncToAll("rejected")).toBe(false);
+  });
+
+  it("submits a draft before it approves it", async () => {
+    mocked.submit.mockResolvedValue({ ...rule, status: "pending" });
+    mocked.approve.mockResolvedValue({ rule, projections: [] });
+
+    await syncRuleToAllBots({ ...rule, status: "draft" }, t);
+
+    expect(mocked.submit).toHaveBeenCalledWith("rule-1");
+    expect(mocked.approve).toHaveBeenCalledWith("rule-1");
+    // the draft goes through the review queue first
+    expect(mocked.submit.mock.invocationCallOrder[0]).toBeLessThan(
+      mocked.approve.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("counts the bots by the workspace landings that took the text", async () => {
+    mocked.approve.mockResolvedValue({
+      rule,
+      projections: [
+        {
+          target_kind: "agent_workspace",
+          target_id: "bot-1",
+          target_path: "projects/alpha/AGENTS.md",
+          state: "applied",
+          detail: null,
+          content_sha: "a",
+        },
+        {
+          target_kind: "agent_workspace",
+          target_id: "bot-2",
+          target_path: "projects/beta/AGENTS.md",
+          state: "applied",
+          detail: null,
+          content_sha: "a",
+        },
+        {
+          target_kind: "runner_global",
+          target_id: "mcode",
+          target_path: "~/.minimax/AGENTS.md",
+          state: "applied",
+          detail: null,
+          content_sha: "a",
+        },
+      ],
+    });
+
+    await syncRuleToAllBots({ ...rule, status: "approved" }, t);
+
+    // two bots got the text, three landings took it
+    expect(vi.mocked(message.success)).toHaveBeenCalledWith(
+      "同步到 2 个 bot，3/3 个落点生效",
+    );
+    expect(vi.mocked(message.warning)).not.toHaveBeenCalled();
+  });
+
+  it("warns instead of reporting success when a landing failed", async () => {
+    mocked.approve.mockResolvedValue({
+      rule,
+      projections: [
+        {
+          target_kind: "agent_workspace",
+          target_id: "bot-1",
+          target_path: "projects/alpha/AGENTS.md",
+          state: "applied",
+          detail: null,
+          content_sha: "a",
+        },
+        {
+          target_kind: "agent_workspace",
+          target_id: "bot-2",
+          target_path: "projects/beta/AGENTS.md",
+          state: "failed",
+          detail: "cannot write target",
+          content_sha: "a",
+        },
+      ],
+    });
+
+    await syncRuleToAllBots({ ...rule, status: "approved" }, t);
+
+    // the bot that failed did not get the text — it is not counted
+    expect(vi.mocked(message.warning)).toHaveBeenCalledWith(
+      "同步到 1 个 bot，但只有 1/2 个落点生效",
+    );
+    expect(vi.mocked(message.success)).not.toHaveBeenCalled();
+  });
+
+  it("does not sync a rule that may not be synced", async () => {
+    await syncRuleToAllBots({ ...rule, status: "rejected" }, t);
+
+    expect(mocked.approve).not.toHaveBeenCalled();
+    expect(vi.mocked(message.warning)).toHaveBeenCalledWith(
+      "该状态的规则不能同步到所有 bot",
+    );
   });
 });

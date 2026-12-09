@@ -558,9 +558,23 @@ AFFORDANCES: list[tuple[str, str, str, str, bool]] = [
     ),
     (
         "rule.content-open-by-default",
-        "规则卡 · 正文默认展开（不折叠成摘要）",
+        "规则卡 · 正文默认全文（打开就是全文，没有「展开全文」这一步）",
+        "dashboard/src/pages/Office/components/RuleBody.tsx",
+        r"useState\(true\)",
+        True,
+    ),
+    (
+        "rule.edit-in-place",
+        "规则卡 · 正文就地编辑（编辑区在卡片正文位置，不是弹窗）",
         "dashboard/src/pages/Office/components/RuleCard.tsx",
-        r"defaultExpanded",
+        r"<Input\.TextArea",
+        True,
+    ),
+    (
+        "rule.sync-action-visible",
+        "规则卡 · 「同步到所有 bot」直接可见（次级按钮，不在「更多」下拉里）",
+        "dashboard/src/pages/Office/index.tsx",
+        r"secondary=\{[\s\S]*?office\.rule\.syncAll[\s\S]*?more=\{",
         True,
     ),
     (
@@ -1021,6 +1035,32 @@ def render(a: dict) -> str:
         "其中第 27 条 content-not-clamped 是部署后浏览器实跑才发现的（正文被共享卡片 "
         "的 44px 两行截断槽切掉，698px 内容只剩 64px 可见） |"
     )
+    w(
+        "| 「改完正文想直接同步给所有 bot」 | 编辑正文走的是页面上的一个弹窗，"
+        "弹窗里的文字与卡片上读到的正文不是同一块；「同步到所有 bot」又藏在"
+        "「更多」的下拉里，一级动作被折进二级菜单 | "
+        + state("rule.edit-in-place", "rule.sync-action-visible")
+        + "：正文在卡片正文位置就地编辑（保存为草稿 / 保存并同步到所有 bot / 取消），"
+        "「同步到所有 bot」是卡片头部的次级按钮，下方一行说明同步范围"
+        "（N 个 bot · 2 个全局） | 维度 2：「规则卡 · 正文就地编辑」"
+        "「规则卡 · 「同步到所有 bot」直接可见」在位；"
+        "门禁 edit-in-place / sync-action-visible |"
+    )
+    w(
+        "| 「bot 的入口要显眼」 | 树里 bot 节点与其它节点同一套样式，"
+        "扫一眼分不出哪个是人、哪个是 bot | 已修：树里的 bot 节点挂 "
+        "`styles.treeLabelBot` 强调样式 | 证据："
+        "`RuleTree.tsx` 的 `styles.treeLabelBot` + `index.module.less` 的 "
+        "`.treeLabelBot` |"
+    )
+    w(
+        "| 「点开 skills 应当直接看到全文」 | 正文默认折叠成首段摘要，"
+        "读者点开一条规则还要再点一次「展开全文」才看得到内容；"
+        "正文还有自己的 320px 高度上限与内层滚动条 | "
+        + state("rule.content-open-by-default", "rule.content-no-nested-scroll")
+        + "：正文默认全文，展开/收起只作为折回摘要的手段；正文在面板滚动里流 | "
+        "维度 2：「规则卡 · 正文默认全文」在位；门禁 body-open-by-default |"
+    )
     w("")
     w("## §8 决策清单（执行状态）")
     w("")
@@ -1080,12 +1120,23 @@ def render(a: dict) -> str:
         )
         + " |"
     )
+    w(
+        "| P1 | v9.2：正文就地编辑（无弹窗）/「同步到所有 bot」直接可见 / "
+        "正文默认全文 | RuleCard.tsx / index.tsx / RuleBody.tsx / "
+        "index.module.less | "
+        + state(
+            "rule.edit-in-place",
+            "rule.sync-action-visible",
+            "rule.content-open-by-default",
+        )
+        + " |"
+    )
     w("")
     w("## §9 脚本与报告登记")
     w("")
     w("- 审计脚本（唯一版本）：`tools/audit_office_topology.py`")
     w("- 报告：`docs/office-topology-audit.md`")
-    w("- 门禁：`tools/check_office_ui.py`（27 条断言，`--selftest` 证明每条都能红）")
+    w("- 门禁：`tools/check_office_ui.py`（30 条断言，`--selftest` 证明每条都能红）")
     w("")
     w("## §10 修复前后对比")
     w("")
