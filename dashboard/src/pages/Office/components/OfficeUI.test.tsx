@@ -23,6 +23,8 @@ import {
 import type { OctopAgent } from "../../../context/AgentContext";
 import { officeRulesApi } from "../../../api/modules/officeRules";
 import { message } from "@/utils/antdMessage";
+import zh from "../../../locales/zh.json";
+import en from "../../../locales/en.json";
 
 // the api and the reporting are the only two owners of the sync — they are
 // mocked so the test can say what the reader was told
@@ -736,6 +738,81 @@ describe("office sync — the report says what happened", () => {
     expect(mocked.approve).not.toHaveBeenCalled();
     expect(vi.mocked(message.warning)).toHaveBeenCalledWith(
       "该状态的规则不能同步到所有 bot",
+    );
+  });
+
+  it("does not count a bot that the rule does not have", async () => {
+    // a workspace rule lands in the project AGENTS.md — there is no bot
+    mocked.approve.mockResolvedValue({
+      rule,
+      projections: [
+        {
+          target_kind: "project_agents_md",
+          target_id: "atlas-core",
+          target_path: "projects/atlas-core/AGENTS.md",
+          state: "applied",
+          detail: null,
+          content_sha: "a",
+        },
+      ],
+    });
+
+    await syncRuleToAllBots(
+      { ...rule, scope: "workspace", status: "approved" },
+      t,
+    );
+
+    const said = vi.mocked(message.success).mock.calls[0]?.[0] ?? "";
+    expect(said).not.toContain("0 个 bot");
+    expect(said).toBe("该规则没有 bot 落点，目标：1 个落点，1 个生效");
+  });
+
+  it("pairs every sync wording in zh and en", () => {
+    const keys = [
+      "syncAll",
+      "syncToAllLanding",
+      "syncScopeNoBot",
+      "syncNotAllowed",
+      "syncNotAllowedLanding",
+      "syncNotProjected",
+    ] as const;
+    for (const key of keys) {
+      const zhValue = (zh.office.rule as Record<string, string>)[key];
+      const enValue = (en.office.rule as Record<string, string>)[key];
+      expect(zhValue, key).toBeTruthy();
+      expect(enValue, key).toBeTruthy();
+      // the two languages must not be the same sentence
+      expect(enValue, key).not.toBe(zhValue);
+    }
+  });
+
+  it("names the bot count only when the rule lands in bots", async () => {
+    mocked.approve.mockResolvedValue({
+      rule,
+      projections: [
+        {
+          target_kind: "agent_workspace",
+          target_id: "bot-1",
+          target_path: "projects/alpha/AGENTS.md",
+          state: "applied",
+          detail: null,
+          content_sha: "a",
+        },
+        {
+          target_kind: "runner_global",
+          target_id: "mcode",
+          target_path: "~/.minimax/AGENTS.md",
+          state: "applied",
+          detail: null,
+          content_sha: "a",
+        },
+      ],
+    });
+
+    await syncRuleToAllBots({ ...rule, status: "approved" }, t);
+
+    expect(vi.mocked(message.success)).toHaveBeenCalledWith(
+      "同步到 1 个 bot，2/2 个落点生效",
     );
   });
 });

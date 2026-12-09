@@ -14,6 +14,7 @@ import { message } from "@/utils/antdMessage";
 import { officeRulesApi } from "../../../api/modules/officeRules";
 import type {
   OfficeApproveResult,
+  OfficeRuleScope,
   OfficeRuleSpec,
   OfficeRuleStatus,
 } from "../../../api/types/officeRules";
@@ -147,10 +148,15 @@ export async function syncRuleToAllBots(
 ): Promise<void> {
   if (!canSyncToAll(rule.status)) {
     message.warning(
-      t(
-        "office.rule.syncNotAllowed",
-        "该状态的规则不能同步到所有 bot",
-      ),
+      rule.scope === "office"
+        ? t(
+            "office.rule.syncNotAllowed",
+            "该状态的规则不能同步到所有 bot",
+          )
+        : t(
+            "office.rule.syncNotAllowedLanding",
+            "该状态的规则不能同步到所有落点",
+          ),
     );
     return;
   }
@@ -159,7 +165,7 @@ export async function syncRuleToAllBots(
     await officeRulesApi.submit(rule.rule_id);
   }
   const result = await officeRulesApi.approve(rule.rule_id);
-  reportSync(result, t);
+  reportSync(result, rule.scope, t);
 }
 
 /**
@@ -168,12 +174,39 @@ export async function syncRuleToAllBots(
  * The bots are the workspace landings (target_kind "agent_workspace"); the
  * globals are the runner wide files. A failed or conflicted target is
  * reported as what it is: not a bot that got the rule.
+ *
+ * The scope decides what the words may claim. Only the office level writes
+ * into bot workspaces, so a rule of another scope has no bot landing to
+ * count — saying "0 个 bot" there would be a number about nothing.
  */
-function reportSync(result: OfficeApproveResult, t: Translate): void {
+function reportSync(
+  result: OfficeApproveResult,
+  scope: OfficeRuleScope,
+  t: Translate,
+): void {
   const applied = result.projections.filter((p) => p.state === "applied");
   const bots = applied.filter((p) => p.target_kind === "agent_workspace").length;
   const total = result.projections.length;
   const counts = { n: bots, ok: applied.length, total };
+
+  // a layer that is never projected has no landing to report at all
+  if (scope === "project" || scope === "agent") {
+    message.success(
+      t("office.rule.syncNotProjected", "该层级不投影，规则就地生效"),
+    );
+    return;
+  }
+  // no bot landing at all — the count would be a number about nothing
+  if (!result.projections.some((p) => p.target_kind === "agent_workspace")) {
+    const text = t(
+      "office.rule.syncScopeNoBot",
+      "该规则没有 bot 落点，目标：{{total}} 个落点，{{ok}} 个生效",
+      counts,
+    );
+    if (applied.length < total) message.warning(text);
+    else message.success(text);
+    return;
+  }
   if (applied.length < total) {
     message.warning(
       t(

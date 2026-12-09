@@ -400,7 +400,10 @@ export default function OfficePage() {
         secondary={
           canSyncToAll(selectedRule.status)
             ? {
-                label: t("office.rule.syncAll", "同步到所有 bot"),
+                label:
+                  selectedRule.scope === "office"
+                    ? t("office.rule.syncAll", "同步到所有 bot")
+                    : t("office.rule.syncToAllLanding", "同步到所有落点"),
                 onClick: () => void syncRule(selectedRule),
                 loading: busy,
                 // while the reader edits, the text is not saved yet — the
