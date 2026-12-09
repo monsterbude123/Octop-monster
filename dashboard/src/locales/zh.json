@@ -9119,6 +9119,7 @@
       "syncAll": "同步到所有 bot",
       "syncToAllLanding": "同步到所有落点",
       "saveAndSync": "保存并同步到所有 bot",
+      "saveAndSyncLanding": "保存并同步到所有落点",
       "syncScopeBots": "同步范围：{{b}} 个 bot · {{g}} 个全局",
       "syncScopeProjects": "同步范围：{{p}} 个项目落点",
       "syncScopeMixed": "同步范围：{{b}} 个 bot · {{g}} 个全局 · {{p}} 个项目落点",

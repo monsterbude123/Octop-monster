@@ -9119,6 +9119,7 @@
       "syncAll": "Sync to all bots",
       "syncToAllLanding": "Sync to all landings",
       "saveAndSync": "Save and sync to all bots",
+      "saveAndSyncLanding": "Save and sync to all landings",
       "syncScopeBots": "Sync scope: {{b}} bot(s) · {{g}} global file(s)",
       "syncScopeProjects": "Sync scope: {{p}} project landing(s)",
       "syncScopeMixed": "Sync scope: {{b}} bot(s) · {{g}} global file(s) · {{p}} project landing(s)",

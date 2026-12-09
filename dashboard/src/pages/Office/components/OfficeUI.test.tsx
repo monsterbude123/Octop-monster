@@ -601,6 +601,49 @@ describe("office rule card — the text is edited in place", () => {
     expect(onSave).toHaveBeenCalled();
   });
 
+  it("promises bots in the editor of an office rule", () => {
+    render(
+      <RuleCard
+        rule={rule}
+        projections={[]}
+        editor={{
+          value: "改过的正文",
+          onChange: () => {},
+          onSave: () => {},
+          onSaveAndSync: () => {},
+          onCancel: () => {},
+        }}
+      />,
+    );
+    const labels = screen
+      .getAllByRole("button")
+      .map((button) => (button.textContent ?? "").replace(/\s+/g, ""));
+    // an office rule really does land in every bot
+    expect(labels).toContain("保存并同步到所有bot");
+  });
+
+  it("promises landings, not bots, in the editor of a workspace rule", () => {
+    render(
+      <RuleCard
+        rule={{ ...rule, scope: "workspace", scope_key: "/workspace/alpha" }}
+        projections={[]}
+        editor={{
+          value: "改过的正文",
+          onChange: () => {},
+          onSave: () => {},
+          onSaveAndSync: () => {},
+          onCancel: () => {},
+        }}
+      />,
+    );
+    const labels = screen
+      .getAllByRole("button")
+      .map((button) => (button.textContent ?? "").replace(/\s+/g, ""));
+    // a workspace rule lands in files — the button must not promise bots
+    expect(labels).toContain("保存并同步到所有落点");
+    expect(labels).not.toContain("保存并同步到所有bot");
+  });
+
   it("shows the text instead of an editor when no editor is handed over", () => {
     const { container } = render(<RuleCard rule={rule} projections={[]} />);
     // no editor — the reader gets the text, not an empty text area

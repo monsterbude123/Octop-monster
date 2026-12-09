@@ -74,6 +74,7 @@ export default function RuleCard({
 }: RuleCardProps) {
   const { t } = useTranslation();
   const status = effectiveStatus(rule, projections);
+  const { scope } = rule;
   const targets = projections.map((p) => p.target_path).filter(Boolean);
   // the identifiers and the ledger are a detail — folded until asked for
   const [metaOpen, setMetaOpen] = useState(false);
@@ -124,7 +125,9 @@ export default function RuleCard({
                 loading={editor.busy}
                 onClick={editor.onSaveAndSync}
               >
-                {t("office.rule.saveAndSync", "保存并同步到所有 bot")}
+                {scope === "office"
+                  ? t("office.rule.saveAndSync", "保存并同步到所有 bot")
+                  : t("office.rule.saveAndSyncLanding", "保存并同步到所有落点")}
               </Button>
             ) : null}
             <Button size="small" onClick={editor.onCancel}>
